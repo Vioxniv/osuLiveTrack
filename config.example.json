@@ -1,0 +1,26 @@
+{
+  "osu": {
+    "username": "YOUR_OSU_USERNAME",
+    "mode": "osu",
+    "clientId": "YOUR_OAUTH_CLIENT_ID",
+    "clientSecret": "YOUR_OAUTH_CLIENT_SECRET"
+  },
+  "lazer": {
+    "logsPath": "auto"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 3727,
+    "pollIntervalSeconds": 60
+  },
+  "overlay": {
+    "days": 7,
+    "theme": "dark-glass",
+    "showRankGraph": true,
+    "showNowPlaying": true,
+    "showSession": true,
+    "showLastPlay": true,
+    "showBeatmapStats": true,
+    "collapseWhenIdle": false
+  }
+}

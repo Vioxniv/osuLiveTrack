@@ -1,0 +1,23 @@
+{
+  "name": "osulivetrack",
+  "version": "0.1.0",
+  "description": "Cross-platform osu!lazer rank bar graph and Streamlabs Browser Source overlay",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Vioxniv/osuLiveTrack.git"
+  },
+  "homepage": "https://github.com/Vioxniv/osuLiveTrack#readme",
+  "bugs": {
+    "url": "https://github.com/Vioxniv/osuLiveTrack/issues"
+  },
+  "scripts": {
+    "dev": "node -e \"console.log('osuLiveTrack scaffold: runtime implementation coming in v0.1. See docs/ARCHITECTURE.md.')\"",
+    "start": "node -e \"console.log('osuLiveTrack scaffold: runtime implementation coming in v0.1. See docs/ARCHITECTURE.md.')\"",
+    "test": "node -e \"console.log('osuLiveTrack scaffold: test suite coming in v0.1. See tests/README.md.')\""
+  }
+}

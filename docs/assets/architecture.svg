@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" width="1120" height="520" role="img" aria-label="osuLiveTrack system architecture diagram">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#80808A"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8B5CF6"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1120" height="520" rx="16" fill="#0A0A0E"/>
+  <rect x="1" y="1" width="1118" height="518" rx="15" fill="none" stroke="#27272A" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="36" y="38" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700">osuLiveTrack Architecture</text>
+  <text x="36" y="58" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Cross-platform telemetry pipeline · Local loopback server · Modular Browser Source overlays</text>
+
+  <!-- Column Headers -->
+  <text x="148" y="92" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">1. DATA PROVIDERS</text>
+  <text x="424" y="92" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">2. CORE ENGINE</text>
+  <text x="692" y="92" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">3. LOCAL SERVER</text>
+  <text x="968" y="92" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">4. WEB CLIENTS</text>
+
+  <!-- Column 1: Providers -->
+  <g transform="translate(36, 112)">
+    <!-- LazerLogWatcher -->
+    <rect x="0" y="0" width="224" height="92" rx="12" fill="#12121A" stroke="#10B981" stroke-opacity="0.55"/>
+    <circle cx="18" cy="22" r="4.5" fill="#10B981"/>
+    <text x="30" y="26" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">LazerLogWatcher</text>
+    <text x="16" y="48" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">runtime.log + network.log</text>
+    <text x="16" y="66" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Screen state, beatmap ID,</text>
+    <text x="16" y="81" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">score submission trigger</text>
+
+    <!-- OsuApiProvider -->
+    <rect x="0" y="108" width="224" height="92" rx="12" fill="#12121A" stroke="#06B6D4" stroke-opacity="0.55"/>
+    <circle cx="18" cy="130" r="4.5" fill="#06B6D4"/>
+    <text x="30" y="134" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">OsuApiProvider</text>
+    <text x="16" y="156" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">OAuth2 Client Credentials</text>
+    <text x="16" y="174" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">rank_history, beatmaps,</text>
+    <text x="16" y="189" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">recent scores (debounced)</text>
+
+    <!-- DemoProvider -->
+    <rect x="0" y="216" width="224" height="72" rx="12" fill="#12121A" stroke="#F59E0B" stroke-opacity="0.5"/>
+    <circle cx="18" cy="238" r="4.5" fill="#F59E0B"/>
+    <text x="30" y="242" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">DemoProvider</text>
+    <text x="16" y="264" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Zero-config mock state</text>
+    <text x="16" y="279" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">for Streamlabs sizing</text>
+
+    <!-- Future Providers -->
+    <rect x="0" y="304" width="224" height="68" rx="12" fill="#12121A" fill-opacity="0.5" stroke="#27272A" stroke-dasharray="5 4"/>
+    <text x="16" y="328" fill="#A1A1AA" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600">Future Providers (v0.2+)</text>
+    <text x="16" y="348" fill="#80808A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">TosuProvider (Win/Linux)</text>
+    <text x="16" y="362" fill="#80808A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">RealmProvider (client.realm)</text>
+  </g>
+
+  <!-- Column 2: Core Engine -->
+  <g transform="translate(312, 112)">
+    <!-- ConfigStore -->
+    <rect x="0" y="0" width="224" height="96" rx="12" fill="#12121A" stroke="#27272A"/>
+    <text x="16" y="26" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">ConfigStore</text>
+    <text x="16" y="48" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">config.json (gitignored)</text>
+    <text x="16" y="66" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">OS log-path auto-detect</text>
+    <text x="16" y="82" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Secrets stripped on read</text>
+
+    <!-- StateStore -->
+    <rect x="0" y="114" width="224" height="122" rx="12" fill="#12121A" stroke="#8B5CF6" stroke-opacity="0.7" stroke-width="1.5"/>
+    <text x="16" y="140" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">StateStore</text>
+    <text x="16" y="162" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Normalized TrackerState</text>
+    <text x="16" y="180" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Screen machine: IDLE /</text>
+    <text x="16" y="196" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">BROWSING / PLAYING / RESULTS</text>
+    <text x="16" y="216" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Pub/sub to SSE clients</text>
+
+    <!-- HistoryStore -->
+    <rect x="0" y="254" width="224" height="118" rx="12" fill="#12121A" stroke="#27272A"/>
+    <text x="16" y="280" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">HistoryStore</text>
+    <text x="16" y="302" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">data/history.json</text>
+    <text x="16" y="320" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Local-day YYYY-MM-DD buckets</text>
+    <text x="16" y="338" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Session baseline + seen IDs</text>
+    <text x="16" y="356" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Inverted min-max scaling</text>
+  </g>
+
+  <!-- Column 3: Local Server -->
+  <g transform="translate(584, 112)">
+    <rect x="0" y="20" width="216" height="332" rx="14" fill="#12121A" stroke="#27272A"/>
+    <text x="16" y="48" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">HTTP + SSE Server</text>
+    <text x="16" y="68" fill="#8B5CF6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">127.0.0.1:3727</text>
+
+    <line x1="16" y1="84" x2="200" y2="84" stroke="#27272A"/>
+
+    <rect x="16" y="98" width="184" height="34" rx="8" fill="#1C1C24" stroke="#8B5CF6" stroke-opacity="0.5"/>
+    <text x="28" y="119" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600">GET /api/stream (SSE)</text>
+
+    <rect x="16" y="142" width="184" height="34" rx="8" fill="#1C1C24" stroke="#27272A"/>
+    <text x="28" y="163" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">GET /api/state</text>
+
+    <rect x="16" y="186" width="184" height="34" rx="8" fill="#1C1C24" stroke="#27272A"/>
+    <text x="28" y="207" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">GET|POST /api/config</text>
+
+    <rect x="16" y="230" width="184" height="34" rx="8" fill="#1C1C24" stroke="#27272A"/>
+    <text x="28" y="251" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">POST /api/session/reset</text>
+
+    <rect x="16" y="274" width="184" height="34" rx="8" fill="#1C1C24" stroke="#27272A"/>
+    <text x="28" y="295" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">POST /api/refresh</text>
+
+    <!-- Security badge -->
+    <rect x="16" y="318" width="184" height="22" rx="11" fill="#10B981" fill-opacity="0.12" stroke="#10B981" stroke-opacity="0.4"/>
+    <text x="108" y="333" text-anchor="middle" fill="#10B981" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700">NO SECRETS EXPOSED</text>
+  </g>
+
+  <!-- Column 4: Web Clients -->
+  <g transform="translate(852, 112)">
+    <!-- Setup Dashboard -->
+    <rect x="0" y="20" width="232" height="120" rx="12" fill="#12121A" stroke="#27272A"/>
+    <text x="16" y="46" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">Setup Dashboard (/)</text>
+    <text x="16" y="68" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">OAuth + Username + Mode</text>
+    <text x="16" y="86" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Theme &amp; Day-Range Controls</text>
+    <text x="16" y="104" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Live Preview + Copy URL</text>
+    <text x="16" y="122" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Manual Reset / Sync</text>
+
+    <!-- Streamlabs Browser Sources -->
+    <rect x="0" y="164" width="232" height="188" rx="14" fill="#12121A" stroke="#8B5CF6" stroke-opacity="0.65" stroke-width="1.5"/>
+    <text x="16" y="190" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">Streamlabs Overlays</text>
+    <text x="16" y="210" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Browser Sources · Transparent BG</text>
+
+    <rect x="16" y="224" width="200" height="24" rx="6" fill="#1C1C24"/>
+    <text x="26" y="240" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/overlay/full</text>
+
+    <rect x="16" y="254" width="200" height="24" rx="6" fill="#1C1C24"/>
+    <text x="26" y="270" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/overlay/rank-graph</text>
+
+    <rect x="16" y="284" width="200" height="24" rx="6" fill="#1C1C24"/>
+    <text x="26" y="300" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/overlay/now-playing</text>
+
+    <rect x="16" y="314" width="200" height="24" rx="6" fill="#1C1C24"/>
+    <text x="26" y="330" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/overlay/session</text>
+  </g>
+
+  <!-- Connector Arrows -->
+  <!-- Providers -> StateStore -->
+  <path d="M 260 158 L 286 158 L 286 254 L 310 254" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 260 266 L 310 266" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 260 364 L 286 364 L 286 278 L 310 278" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Core internal vertical links -->
+  <path d="M 424 208 L 424 224" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 424 348 L 424 364" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- StateStore -> Local Server -->
+  <path d="M 536 286 L 582 286" fill="none" stroke="#8B5CF6" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+
+  <!-- Local Server -> Clients -->
+  <path d="M 800 226 L 826 226 L 826 192 L 850 192" fill="none" stroke="#80808A" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 800 226 L 826 226 L 826 350 L 850 350" fill="none" stroke="#8B5CF6" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+
+  <!-- Footer Note -->
+  <text x="36" y="498" fill="#80808A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">All dashboard display edits push live to Streamlabs Browser Sources over SSE; ?days= and ?theme= query params override per source.</text>
+</svg>

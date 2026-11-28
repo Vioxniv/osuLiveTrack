@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="osuLiveTrack banner">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0A0E"/>
+      <stop offset="55%" stop-color="#0D0D14"/>
+      <stop offset="100%" stop-color="#0A0A0E"/>
+    </linearGradient>
+    <radialGradient id="glow-purple" cx="76%" cy="34%" r="48%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#8B5CF6" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-cyan" cx="20%" cy="85%" r="42%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass-sheen" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="38%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bar-muted" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="bar-today" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#27272A" stroke-opacity="0.35" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1280" height="360" rx="20" fill="url(#bg-grad)"/>
+  <rect width="1280" height="360" rx="20" fill="url(#grid)"/>
+  <rect width="1280" height="360" rx="20" fill="url(#glow-purple)"/>
+  <rect width="1280" height="360" rx="20" fill="url(#glow-cyan)"/>
+  <rect x="1" y="1" width="1278" height="358" rx="19" fill="none" stroke="#27272A" stroke-width="1.5"/>
+
+  <!-- Left Copy Column -->
+  <g transform="translate(64, 62)">
+    <!-- Pill Badge -->
+    <rect x="0" y="0" width="448" height="30" rx="15" fill="#12121A" stroke="#27272A" stroke-width="1"/>
+    <circle cx="18" cy="15" r="4" fill="#10B981"/>
+    <text x="32" y="19" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.8">OSU!LAZER · MACOS / WINDOWS / LINUX · STREAMLABS</text>
+
+    <!-- Title -->
+    <text x="0" y="96" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="60" font-weight="700" letter-spacing="-1.6">osuLiveTrack</text>
+
+    <!-- Subtitle -->
+    <text x="0" y="140" fill="#A1A1AA" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="400">Rolling rank bar graph, current map, and post-play scoring</text>
+    <text x="0" y="168" fill="#A1A1AA" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="400">— no RAM scraping required.</text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(0, 200)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="500">
+      <rect x="0" y="0" width="154" height="30" rx="10" fill="#12121A" stroke="#27272A"/>
+      <text x="14" y="19" fill="#FFFFFF">▲ Rising Rank Bars</text>
+
+      <rect x="166" y="0" width="166" height="30" rx="10" fill="#12121A" stroke="#27272A"/>
+      <text x="180" y="19" fill="#FFFFFF">● Lazer Log + API v2</text>
+
+      <rect x="344" y="0" width="176" height="30" rx="10" fill="#12121A" stroke="#27272A"/>
+      <text x="358" y="19" fill="#FFFFFF">◈ SSE Browser Source</text>
+    </g>
+  </g>
+
+  <!-- Right Preview Card (Double-Bezel Crystal Glass) -->
+  <g transform="translate(730, 36)">
+    <!-- Outer Bezel -->
+    <rect x="0" y="0" width="486" height="288" rx="20" fill="#FFFFFF" fill-opacity="0.035" stroke="#FFFFFF" stroke-opacity="0.26" stroke-width="1"/>
+    <rect x="0" y="0" width="486" height="288" rx="20" fill="url(#glass-sheen)"/>
+    <!-- Inner Core -->
+    <rect x="6" y="6" width="474" height="276" rx="14" fill="#0A0A0E" fill-opacity="0.88" stroke="#27272A" stroke-width="1"/>
+
+    <!-- Card Header -->
+    <text x="26" y="38" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.1">GLOBAL RANK · 7D CLIMB</text>
+
+    <!-- Delta Pill -->
+    <rect x="340" y="21" width="120" height="26" rx="13" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.45"/>
+    <text x="400" y="38" text-anchor="middle" fill="#10B981" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">▲ 1,240 (7d)</text>
+
+    <!-- Big Rank Value -->
+    <text x="26" y="80" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="36" font-weight="700" letter-spacing="-0.8">#42,180</text>
+    <text x="188" y="78" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="500">4,812 pp · osu!std</text>
+
+    <!-- Baseline Gridlines -->
+    <line x1="26" y1="126" x2="460" y2="126" stroke="#27272A" stroke-dasharray="3 4" stroke-width="1"/>
+    <line x1="26" y1="176" x2="460" y2="176" stroke="#27272A" stroke-dasharray="3 4" stroke-width="1"/>
+    <line x1="26" y1="226" x2="460" y2="226" stroke="#27272A" stroke-width="1"/>
+
+    <!-- 7 Inverted Rising Bars (lower rank number = taller bar) -->
+    <!-- Bar 1: #43,420 (36px) -->
+    <rect x="36" y="190" width="44" height="36" rx="6" fill="url(#bar-muted)"/>
+    <text x="58" y="182" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">43.4k</text>
+    <text x="58" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Sun</text>
+
+    <!-- Bar 2: #43,190 (48px) -->
+    <rect x="98" y="178" width="44" height="48" rx="6" fill="url(#bar-muted)"/>
+    <text x="120" y="170" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">43.2k</text>
+    <text x="120" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Mon</text>
+
+    <!-- Bar 3: #42,960 (62px) -->
+    <rect x="160" y="164" width="44" height="62" rx="6" fill="url(#bar-muted)"/>
+    <text x="182" y="156" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">43.0k</text>
+    <text x="182" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Tue</text>
+
+    <!-- Bar 4: #43,050 (56px) -->
+    <rect x="222" y="170" width="44" height="56" rx="6" fill="url(#bar-muted)"/>
+    <text x="244" y="162" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">43.1k</text>
+    <text x="244" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Wed</text>
+
+    <!-- Bar 5: #42,640 (80px) -->
+    <rect x="284" y="146" width="44" height="80" rx="6" fill="url(#bar-muted)"/>
+    <text x="306" y="138" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">42.6k</text>
+    <text x="306" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Thu</text>
+
+    <!-- Bar 6: #42,390 (96px) -->
+    <rect x="346" y="130" width="44" height="96" rx="6" fill="url(#bar-muted)"/>
+    <text x="368" y="122" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">42.4k</text>
+    <text x="368" y="246" text-anchor="middle" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Fri</text>
+
+    <!-- Bar 7: #42,180 Today (112px) -->
+    <rect x="408" y="114" width="44" height="112" rx="6" fill="url(#bar-today)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="430" y="106" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">42.2k</text>
+    <text x="430" y="246" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">Today</text>
+
+    <!-- Footnote inside card -->
+    <text x="26" y="268" fill="#80808A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">Inverted scale · taller bar = lower (better) rank</text>
+  </g>
+</svg>
