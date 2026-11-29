@@ -40,8 +40,7 @@ export function buildCapabilitiesMatrix(options: {
 
   let liveReason = 'Enable tosu in settings (Windows/Linux only) for live mid-song PP and combo.';
   if (isMac) {
-    liveReason =
-      'macOS blocks cross-process RAM inspection under SIP/Hardened Runtime; mid-song live PP/combo show —.';
+    liveReason = 'live in-play: unavailable on macOS (what-if shown instead)';
   } else if (options.tosuEnabled && options.tosuConnected) {
     liveReason = 'Connected to local tosu WebSocket v2.';
   } else if (options.tosuEnabled) {
