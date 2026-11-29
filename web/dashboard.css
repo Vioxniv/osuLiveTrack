@@ -242,6 +242,13 @@ input[type='color'] {
   font-size: 12px;
 }
 
+.dash-preset-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .dash-preview-stage {
   margin-top: 14px;
   padding: 16px;
