@@ -109,6 +109,31 @@ describe('HTTP Server & Security Hardening', () => {
       });
       assert.equal(capRes.status, 200);
 
+      // Serves dashboard with injected admin token and overlay routes + static fonts/css
+      const dashRes = await rawRequest({
+        port: server.port,
+        path: '/',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(dashRes.status, 200);
+      assert.equal(dashRes.body.includes(server.adminToken), true);
+
+      const overlayRes = await rawRequest({
+        port: server.port,
+        path: '/overlay/tracker?layout=slot&w=462&h=540',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(overlayRes.status, 200);
+      assert.equal(overlayRes.body.includes('/overlay-client.js'), true);
+
+      const demoApiRes = await rawRequest({
+        port: server.port,
+        path: '/api/state?demo=1',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(demoApiRes.status, 200);
+      assert.equal(JSON.parse(demoApiRes.body).mode, 'demo');
+
       // DNS rebinding / foreign Host header must be rejected
       const badHost = await rawRequest({
         port: server.port,

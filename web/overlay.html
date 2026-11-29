@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>osuLiveTrack Overlay</title>
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/overlay.css" />
+</head>
+<body>
+  <div id="olt-root" data-theme="vidoxlabs" data-layout="slot" data-glass="1">
+    <div id="olt-status-badges" class="olt-status-overlay" aria-live="polite"></div>
+    <main id="olt-shell" class="olt-shell" data-conn="connecting"></main>
+  </div>
+  <script type="module" src="/overlay-client.js"></script>
+</body>
+</html>

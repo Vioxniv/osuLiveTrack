@@ -3,8 +3,9 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { ConfigStore } from '../core/config-store.js';
 import type { HistoryStore } from '../core/history-store.js';
-import { buildCapabilitiesMatrix, type StateStore } from '../core/state-store.js';
+import { buildCapabilitiesMatrix, StateStore } from '../core/state-store.js';
 import type { PublicConfig } from '../core/types.js';
+import { DemoProvider } from '../providers/demo-provider.js';
 import {
   generateAdminToken,
   hasJsonContentType,
@@ -191,6 +192,23 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     }
 
     if (method === 'GET' && pathname === '/api/state') {
+      if (requestUrl.searchParams.get('demo') === '1') {
+        const demoStateStore = new StateStore(
+          options.configStore.getDisplayConfig(),
+          options.configStore.getConfig().osu.mode,
+        );
+        const demo = new DemoProvider({ tickMs: 0 });
+        await demo.start({
+          getConfig: () => options.configStore.getPublicConfig(),
+          stateStore: demoStateStore,
+        });
+        demo.step();
+        demo.step();
+        const snap = demoStateStore.getState();
+        await demo.stop();
+        sendJson(res, 200, snap);
+        return;
+      }
       sendJson(res, 200, options.stateStore.getState());
       return;
     }
@@ -207,6 +225,28 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
+
+      if (requestUrl.searchParams.get('demo') === '1') {
+        const demoStateStore = new StateStore(
+          options.configStore.getDisplayConfig(),
+          options.configStore.getConfig().osu.mode,
+        );
+        const demo = new DemoProvider({ tickMs: 1200 });
+        const unsubDemo = demoStateStore.subscribe((next) => {
+          if (!res.writableEnded) {
+            res.write(`event: state\ndata: ${JSON.stringify(next)}\n\n`);
+          }
+        });
+        await demo.start({
+          getConfig: () => options.configStore.getPublicConfig(),
+          stateStore: demoStateStore,
+        });
+        req.on('close', () => {
+          unsubDemo();
+          void demo.stop();
+        });
+        return;
+      }
 
       const initial = options.stateStore.getState();
       res.write(`event: state\ndata: ${JSON.stringify(initial)}\n\n`);

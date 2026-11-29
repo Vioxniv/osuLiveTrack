@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="olt-admin-token" content="__OLT_ADMIN_TOKEN__" />
+  <title>osuLiveTrack — Setup &amp; Streamlabs Preview</title>
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/dashboard.css" />
+</head>
+<body>
+  <div class="dash-wrap">
+    <header class="dash-header">
+      <div>
+        <h1>osuLiveTrack</h1>
+        <p class="dash-sub">Cross-platform osu!lazer rank bar graph &amp; Streamlabs Browser Source</p>
+      </div>
+      <div class="dash-actions">
+        <span id="health-pill" class="dash-pill">Loading…</span>
+        <button id="btn-refresh" type="button" class="dash-btn dash-btn--secondary">Refresh Now</button>
+        <button id="btn-reset-session" type="button" class="dash-btn dash-btn--secondary">Reset Session</button>
+      </div>
+    </header>
+
+    <div class="dash-grid">
+      <section class="dash-card">
+        <h2>1. Connection &amp; Credentials</h2>
+        <form id="config-form" class="dash-form">
+          <div class="dash-row-2">
+            <label>
+              <span>osu! Username / ID</span>
+              <input id="osu-username" type="text" placeholder="Your osu! username" />
+            </label>
+            <label>
+              <span>Game Mode</span>
+              <select id="osu-mode">
+                <option value="osu">osu!standard</option>
+                <option value="taiko">osu!taiko</option>
+                <option value="fruits">osu!catch</option>
+                <option value="mania">osu!mania</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="dash-row-2">
+            <label>
+              <span>OAuth Client ID</span>
+              <input id="osu-client-id" type="text" placeholder="From osu! Account Settings → OAuth" />
+            </label>
+            <label>
+              <span>OAuth Client Secret <em id="secret-status" class="dash-badge">Not set</em></span>
+              <input id="osu-client-secret" type="password" autocomplete="off" placeholder="Leave blank to keep existing" />
+            </label>
+          </div>
+
+          <label>
+            <span>osu!lazer Logs Folder (<code>auto</code> detected: <code id="detected-logs">—</code>)</span>
+            <input id="lazer-logs-path" type="text" placeholder="auto" />
+          </label>
+
+          <div class="dash-row-2">
+            <label class="dash-check">
+              <input id="tosu-enabled" type="checkbox" />
+              <span>Enable optional tosu live-play WebSocket (Windows/Linux)</span>
+            </label>
+            <label>
+              <span>tosu WebSocket URL</span>
+              <input id="tosu-url" type="text" placeholder="ws://127.0.0.1:24050/websocket/v2" />
+            </label>
+          </div>
+
+          <h2>2. Streamlabs Layout &amp; Theme</h2>
+          <div class="dash-row-3">
+            <label>
+              <span>Layout Preset</span>
+              <select id="overlay-layout">
+                <option value="slot">slot (462×540)</option>
+                <option value="slot-compact">slot-compact (462×256)</option>
+                <option value="wide">wide (640×200)</option>
+                <option value="compact">compact (360×120)</option>
+                <option value="minimal">minimal (360×56)</option>
+              </select>
+            </label>
+            <label>
+              <span>Width (px)</span>
+              <input id="overlay-w" type="number" min="240" max="1920" />
+            </label>
+            <label>
+              <span>Height (px)</span>
+              <input id="overlay-h" type="number" min="120" max="1080" />
+            </label>
+          </div>
+
+          <div class="dash-row-3">
+            <label>
+              <span>Theme</span>
+              <select id="overlay-theme">
+                <option value="vidoxlabs">vidoxlabs (Default)</option>
+                <option value="dark-glass">dark-glass</option>
+                <option value="osu-pink">osu-pink</option>
+                <option value="minimal-transparent">minimal-transparent</option>
+              </select>
+            </label>
+            <label>
+              <span>Rank Span</span>
+              <select id="overlay-days">
+                <option value="7">7 Days</option>
+                <option value="14">14 Days</option>
+                <option value="30">30 Days</option>
+              </select>
+            </label>
+            <label>
+              <span>Glass Blur</span>
+              <select id="overlay-glass">
+                <option value="true">Enabled</option>
+                <option value="false">Solid</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="dash-row-4">
+            <label>
+              <span>Accent 1</span>
+              <input id="overlay-accent" type="color" value="#8B5CF6" />
+            </label>
+            <label>
+              <span>Accent 2</span>
+              <input id="overlay-accent2" type="color" value="#06B6D4" />
+            </label>
+            <label>
+              <span>Radius (px)</span>
+              <input id="overlay-radius" type="number" min="0" max="32" />
+            </label>
+            <label>
+              <span>Opacity</span>
+              <input id="overlay-opacity" type="number" min="0" max="1" step="0.05" />
+            </label>
+          </div>
+
+          <div class="dash-panels-box">
+            <span class="dash-label">Panels &amp; Order</span>
+            <div id="panels-list" class="dash-panels-list"></div>
+          </div>
+
+          <div class="dash-row-2">
+            <label class="dash-check">
+              <input id="overlay-compact-idle" type="checkbox" />
+              <span>Hide Now Playing when osu! is idle</span>
+            </label>
+            <label class="dash-check">
+              <input id="overlay-show-mods" type="checkbox" />
+              <span>Show Mods &amp; Beatmap Stats</span>
+            </label>
+          </div>
+
+          <div class="dash-save-row">
+            <button type="submit" class="dash-btn dash-btn--primary">Save Configuration</button>
+            <span id="save-status" class="dash-sub"></span>
+          </div>
+        </form>
+      </section>
+
+      <section class="dash-card dash-preview-col">
+        <h2>3. Streamlabs Browser Source</h2>
+        <div class="dash-url-box">
+          <input id="streamlabs-url" type="text" readonly />
+          <button id="btn-copy-url" type="button" class="dash-btn dash-btn--primary">Copy Streamlabs URL</button>
+        </div>
+        <p class="dash-sub" id="streamlabs-dims">Recommended Browser Source size: 462 × 540 (Custom CSS empty)</p>
+
+        <div class="dash-preview-stage">
+          <iframe id="preview-frame" title="Live Overlay Preview"></iframe>
+        </div>
+
+        <div class="dash-caps" id="capabilities-box">
+          <h3>OS Capabilities</h3>
+          <ul id="capabilities-list"></ul>
+        </div>
+      </section>
+    </div>
+  </div>
+  <script type="module" src="/dashboard.js"></script>
+</body>
+</html>

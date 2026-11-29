@@ -1,0 +1,121 @@
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/inter-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/inter-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/inter-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/inter-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-700-normal.woff2') format('woff2');
+}
+
+:root {
+  --olt-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --olt-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --olt-bg-primary: #0a0a12;
+  --olt-bg-secondary: #0f1020;
+  --olt-bg-tertiary: #17182b;
+  --olt-border-hairline: rgba(255, 255, 255, 0.12);
+  --olt-border-subtle: #27273a;
+
+  --olt-text-primary: #ffffff;
+  --olt-text-secondary: #a1a1aa;
+  --olt-text-muted: #71717a;
+
+  --olt-accent: #8b5cf6;
+  --olt-accent-2: #06b6d4;
+  --olt-accent-glow: rgba(139, 92, 246, 0.28);
+
+  --olt-success: #10b981;
+  --olt-warning: #f59e0b;
+  --olt-error: #f43f5e;
+  --olt-info: #06b6d4;
+
+  --olt-radius: 16px;
+  --olt-opacity: 0.88;
+  --olt-w: 462;
+  --olt-h: 540;
+  --olt-scale: 1;
+
+  --olt-duration-fast: 150ms;
+  --olt-duration-normal: 220ms;
+  --olt-duration-slow: 360ms;
+  --olt-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='dark-glass'] {
+  --olt-bg-primary: #0a0a0e;
+  --olt-bg-secondary: #12121a;
+  --olt-bg-tertiary: #1c1c24;
+  --olt-border-subtle: #27272a;
+}
+
+[data-theme='osu-pink'] {
+  --olt-bg-primary: #0d0910;
+  --olt-bg-secondary: #15101b;
+  --olt-bg-tertiary: #201828;
+  --olt-accent: #ff66aa;
+  --olt-accent-2: #8b5cf6;
+  --olt-accent-glow: rgba(255, 102, 170, 0.28);
+}
+
+[data-theme='minimal-transparent'] {
+  --olt-bg-primary: rgba(10, 10, 18, 0.24);
+  --olt-bg-secondary: rgba(15, 16, 32, 0.3);
+  --olt-bg-tertiary: rgba(255, 255, 255, 0.08);
+  --olt-border-hairline: rgba(255, 255, 255, 0.08);
+}
