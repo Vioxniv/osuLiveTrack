@@ -59,11 +59,62 @@ async function run() {
     historyStore,
     stateStore,
     webDir: path.resolve(process.cwd(), 'web'),
+    keepaliveMs: 120,
   });
 
   const browser = await chromium.launch();
 
   try {
+    // Verify idle overlay stays live past watchdogMs when ping events arrive
+    {
+      const context = await browser.newContext({ viewport: { width: 462, height: 540 } });
+      const page = await context.newPage();
+      await page.goto(
+        `http://127.0.0.1:${server.port}/overlay/tracker?layout=slot&w=462&h=540&watchdogMs=300`,
+        { waitUntil: 'networkidle' },
+      );
+      await page.waitForSelector('.olt-panel');
+      await page.waitForTimeout(750);
+      const conn = await page.getAttribute('#olt-shell', 'data-conn');
+      assert.equal(conn, 'demo', 'Idle overlay must remain active when SSE ping events arrive');
+      await context.close();
+      console.log('Playwright OK: idle-ping-keepalive');
+    }
+
+    // Verify minimal layout rank delta color follows sign (red on drop, muted on 0)
+    {
+      const negStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+      negStore.replaceState((prev) => ({
+        ...prev,
+        mode: 'demo',
+        profile: { ...prev.profile, globalRank: 45000 },
+        rankHistory: { ...prev.rankHistory, delta: -120, bars: [] },
+      }));
+      const negServer = await startHttpServer({
+        configStore,
+        historyStore,
+        stateStore: negStore,
+        webDir: path.resolve(process.cwd(), 'web'),
+      });
+      try {
+        const context = await browser.newContext({ viewport: { width: 360, height: 56 } });
+        const page = await context.newPage();
+        await page.goto(
+          `http://127.0.0.1:${negServer.port}/overlay/tracker?layout=minimal&w=360&h=56`,
+          { waitUntil: 'networkidle' },
+        );
+        await page.waitForSelector('[data-role="minimal-delta"]');
+        const negColor = await page.evaluate(
+          () => getComputedStyle(document.querySelector('[data-role="minimal-delta"]')).color,
+        );
+        assert.equal(negColor, 'rgb(244, 63, 94)');
+        await context.close();
+        console.log('Playwright OK: minimal-delta-color');
+      } finally {
+        await negServer.close();
+      }
+    }
+
     for (const sc of SCENARIOS) {
       const context = await browser.newContext({
         viewport: { width: sc.w, height: sc.h },

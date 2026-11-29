@@ -116,8 +116,6 @@ export class LazerLogWatcher {
       return;
     }
 
-    this.setStatus('watching');
-
     this.pollFile(latestRuntime, this.runtimeState, isInitial, (line) => {
       const event = parseRuntimeLine(line);
       if (!event) {
@@ -148,15 +146,18 @@ export class LazerLogWatcher {
       }
     });
 
-    if (
+    const isStale =
       this.firstSeenBytesAt > 0 &&
       this.lastMatchedAt === 0 &&
-      Date.now() - this.firstSeenBytesAt > this.staleSignatureMs
-    ) {
+      Date.now() - this.firstSeenBytesAt > this.staleSignatureMs;
+
+    if (isStale) {
       this.debugLog?.(
         `No osu!lazer signatures matched (${LAZER_LOG_PATTERN_VERSION}); degrading to API-only.`,
       );
       this.setStatus('waiting');
+    } else {
+      this.setStatus('watching');
     }
   }
 

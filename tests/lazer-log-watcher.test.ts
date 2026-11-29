@@ -116,4 +116,36 @@ describe('LazerLogWatcher', () => {
     ]);
     watcher.stop();
   });
+
+  it('does not flicker watching <-> waiting when stale unknown lines keep arriving', async () => {
+    const dir = makeTempDir();
+    const runtime = path.join(dir, '1795900001.runtime.log');
+    fs.writeFileSync(runtime, '2026-11-28 23:00:00 [verbose]: Unrecognized line 1\n');
+
+    const statuses: string[] = [];
+    const watcher = new LazerLogWatcher({
+      logsDir: dir,
+      pollIntervalMs: 0,
+      readFromEnd: false,
+      staleSignatureMs: 15,
+      callbacks: {
+        onScreenState: () => {},
+        onBeatmapId: () => {},
+        onBeatmapFallback: () => {},
+        onScoreSubmitted: () => {},
+        onStatus: (s) => statuses.push(s),
+      },
+    });
+
+    watcher.pollNow(true);
+    await new Promise((r) => setTimeout(r, 30));
+    fs.appendFileSync(runtime, '2026-11-28 23:00:01 [verbose]: Unrecognized line 2\n');
+    watcher.pollNow(false);
+    fs.appendFileSync(runtime, '2026-11-28 23:00:02 [verbose]: Unrecognized line 3\n');
+    watcher.pollNow(false);
+
+    // Must transition watching -> waiting once without oscillating back to watching
+    assert.deepEqual(statuses, ['watching', 'waiting']);
+    watcher.stop();
+  });
 });

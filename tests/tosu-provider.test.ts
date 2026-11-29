@@ -143,4 +143,86 @@ describe('TosuProvider', () => {
     assert.equal(stateStore.getState().capabilities.liveInPlay.available, false);
     await linuxProvider.stop();
   });
+
+  it('clears live state on disconnect/stop, clears mods on NM, and safely stops while CONNECTING', async () => {
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
+    const addr = wss.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const dir = makeTempDir();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({
+        tosu: { enabled: true, url: `ws://127.0.0.1:${port}/websocket/v2` },
+      }),
+    );
+
+    const configStore = new ConfigStore({ rootDir: dir, env: {} });
+    const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+    stateStore.setCurrentMap({
+      beatmapId: 1,
+      beatmapSetId: 1,
+      title: 'Test',
+      artist: 'A',
+      mapper: 'M',
+      difficulty: 'Diff',
+      coverUrl: null,
+      mods: ['HD', 'DT'],
+      modRate: 1,
+      stars: 5.5,
+      baseStars: 5.5,
+      bpm: 180,
+      ar: 9,
+      od: 8,
+      cs: 4,
+      hp: 5,
+      lengthSeconds: 100,
+      status: 'ranked',
+      whatIf: null,
+      source: 'api',
+    });
+
+    const provider = new TosuProvider({
+      platform: 'win32',
+      reconnectBaseMs: 5000,
+    });
+
+    wss.on('connection', (socket) => {
+      socket.send(
+        JSON.stringify({
+          state: { number: 2, name: 'play' },
+          beatmap: { time: { live: 1000, lastObject: 2000 }, stats: { stars: { total: 4.5 } } },
+          play: {
+            accuracy: 99,
+            combo: { current: 100, max: 100 },
+            pp: { current: 50, fc: 100 },
+            mods: { name: 'NM' },
+          },
+        }),
+      );
+      setTimeout(() => socket.close(), 50);
+    });
+
+    try {
+      await provider.start({ getConfig: () => configStore.getPublicConfig(), stateStore });
+      await waitFor(() => stateStore.getState().live.active);
+      assert.deepEqual(stateStore.getState().currentMap?.mods, []);
+
+      // On disconnect, live must clear back to inactive
+      await waitFor(() => !stateStore.getState().live.active);
+      assert.equal(stateStore.getState().live.combo, null);
+
+      // Stopping while CONNECTING against a closed port must not crash
+      const connectAbortProvider = new TosuProvider({ platform: 'linux', reconnectBaseMs: 5000 });
+      await connectAbortProvider.start({
+        getConfig: () => configStore.getPublicConfig(),
+        stateStore,
+      });
+      await connectAbortProvider.stop();
+    } finally {
+      await provider.stop();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
+  });
 });

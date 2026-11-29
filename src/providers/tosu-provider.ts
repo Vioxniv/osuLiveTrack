@@ -140,9 +140,26 @@ export class TosuProvider implements DataProvider {
       this.reconnectTimer = null;
     }
     if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
+      const socket = this.ws;
       this.ws = null;
+      socket.removeAllListeners('open');
+      socket.removeAllListeners('message');
+      socket.removeAllListeners('close');
+      // Keep an error listener attached until close/terminate settles (ws emits error on CONNECTING abort)
+      if (socket.listenerCount('error') === 0) {
+        socket.on('error', () => {});
+      }
+      if (socket.readyState === WebSocket.CONNECTING) {
+        socket.terminate();
+      } else if (socket.readyState === WebSocket.OPEN) {
+        socket.close();
+      }
+    }
+    if (this.ctx) {
+      this.ctx.stateStore.replaceState((prev) => ({
+        ...prev,
+        live: prev.live.source === 'tosu' ? createEmptyLivePlay() : prev.live,
+      }));
     }
     this.ctx = null;
   }
@@ -177,10 +194,11 @@ export class TosuProvider implements DataProvider {
       });
 
       ws.on('message', (data) => {
-        if (!this.ctx) return;
+        if (this.stopped || !this.ctx) return;
         try {
           const payload = JSON.parse(data.toString()) as TosuV2Payload;
           const mapped = mapTosuPayloadToLive(payload);
+          const hasMods = payload.play?.mods !== undefined;
           this.ctx.stateStore.replaceState((prev) => ({
             ...prev,
             live: mapped.live,
@@ -188,7 +206,7 @@ export class TosuProvider implements DataProvider {
               ? {
                   ...prev.currentMap,
                   stars: mapped.modAdjustedStars ?? prev.currentMap.stars,
-                  mods: mapped.live.mods.length > 0 ? mapped.live.mods : prev.currentMap.mods,
+                  mods: hasMods ? mapped.live.mods : prev.currentMap.mods,
                 }
               : prev.currentMap,
           }));
@@ -199,7 +217,11 @@ export class TosuProvider implements DataProvider {
 
       ws.on('close', () => {
         this.ws = null;
-        if (!this.stopped) {
+        if (!this.stopped && this.ctx) {
+          this.ctx.stateStore.replaceState((prev) => ({
+            ...prev,
+            live: prev.live.source === 'tosu' ? createEmptyLivePlay() : prev.live,
+          }));
           this.updateStatus('disconnected', false);
           this.scheduleReconnect();
         }

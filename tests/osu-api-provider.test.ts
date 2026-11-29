@@ -211,4 +211,219 @@ describe('OsuApiProvider', () => {
       await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     }
   });
+
+  it('handles stop() mid-request, demo->live hydration without inflating plays, multi-score polls, and stale beatmaps', async () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({
+        osu: { username: 'MockPlayer', mode: 'osu', clientId: '999' },
+        server: { host: '127.0.0.1', port: 0, pollIntervalSeconds: 60 },
+      }),
+    );
+
+    const configStore = new ConfigStore({
+      rootDir: dir,
+      env: { OSU_CLIENT_SECRET: 'test-secret-not-real' },
+    });
+    const historyStore = new HistoryStore({ filePath: path.join(dir, 'history.json') });
+    const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+    // Pre-populate state as DemoProvider would before switching to live
+    stateStore.setConnection({ lastSyncedAt: new Date().toISOString(), apiStatus: 'demo' });
+    stateStore.setLastPlay({
+      scoreId: 'demo-6',
+      beatmapTitle: 'Demo Map',
+      difficulty: 'Insane',
+      grade: 'S',
+      passed: true,
+      accuracy: 98,
+      pp: 140,
+      ppIfFc: 150,
+      score: 900000,
+      combo: 400,
+      maxCombo: 400,
+      mods: [],
+      hits: null,
+      isPersonalBest: false,
+      playedAt: new Date().toISOString(),
+      source: 'demo',
+    });
+
+    let pollNum = 0;
+    const mockServer = http.createServer((req, res) => {
+      const url = req.url ?? '/';
+      if (req.method === 'POST' && url === '/oauth/token') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'mock_tok_2', expires_in: 3600 }));
+        return;
+      }
+      if (url.startsWith('/api/v2/users/MockPlayer/osu')) {
+        pollNum += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 4242,
+            username: 'MockPlayer',
+            rank_history: { data: [43000, 42900] },
+            statistics: {
+              global_rank: 42800,
+              country_rank: 6000,
+              pp: 4900,
+              hit_accuracy: 98.4,
+              play_count: 15000,
+            },
+          }),
+        );
+        return;
+      }
+      if (url.includes('/scores/recent')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (pollNum === 1) {
+          res.end(
+            JSON.stringify([
+              {
+                id: 1001,
+                accuracy: 0.98,
+                pp: 150,
+                max_combo: 400,
+                mods: [],
+                rank: 'S',
+                passed: true,
+                beatmap: { id: 1, version: 'Hard' },
+                beatmapset: { title: 'Old Score' },
+              },
+            ]),
+          );
+        } else {
+          res.end(
+            JSON.stringify([
+              {
+                id: 1003,
+                accuracy: 0.99,
+                pp: 190,
+                max_combo: 500,
+                mods: [],
+                rank: 'S',
+                passed: true,
+                beatmap: { id: 2, version: 'Insane' },
+                beatmapset: { title: 'New 2' },
+              },
+              {
+                id: 1002,
+                accuracy: 0.92,
+                pp: null,
+                max_combo: 200,
+                mods: [],
+                rank: 'F',
+                passed: false,
+                beatmap: { id: 2, version: 'Insane' },
+                beatmapset: { title: 'New 1 Fail' },
+              },
+              {
+                id: 1001,
+                accuracy: 0.98,
+                pp: 150,
+                max_combo: 400,
+                mods: [],
+                rank: 'S',
+                passed: true,
+                beatmap: { id: 1, version: 'Hard' },
+                beatmapset: { title: 'Old Score' },
+              },
+            ]),
+          );
+        }
+        return;
+      }
+      if (url.includes('/scores/best')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([]));
+        return;
+      }
+      if (url === '/api/v2/beatmaps/111') {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 111,
+              beatmapset_id: 1,
+              version: 'Slow',
+              difficulty_rating: 4,
+              bpm: 150,
+              ar: 8,
+              accuracy: 8,
+              cs: 4,
+              drain: 5,
+              total_length: 90,
+              status: 'ranked',
+              beatmapset: { id: 1, title: 'Slow Stale Map', artist: 'A', creator: 'M' },
+            }),
+          );
+        }, 80);
+        return;
+      }
+      if (url === '/api/v2/beatmaps/222') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 222,
+            beatmapset_id: 2,
+            version: 'Fast',
+            difficulty_rating: 5,
+            bpm: 180,
+            ar: 9,
+            accuracy: 8,
+            cs: 4,
+            drain: 6,
+            total_length: 120,
+            status: 'ranked',
+            beatmapset: { id: 2, title: 'New Map', artist: 'B', creator: 'M' },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end('{}');
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = mockServer.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const provider = new OsuApiProvider({
+      historyStore,
+      getClientSecret: () => configStore.getClientSecret(),
+      baseUrl: `http://127.0.0.1:${port}/api/v2`,
+      oauthUrl: `http://127.0.0.1:${port}/oauth/token`,
+      selectDebounceMs: 5,
+    });
+
+    try {
+      await provider.start({ getConfig: () => configStore.getPublicConfig(), stateStore });
+      // First sync must hydrate without counting the historical play
+      assert.equal(stateStore.getState().session.playCount, 0);
+
+      // Second sync with 2 unseen plays (1 fail + 1 pass) must record both
+      await provider.refresh();
+      assert.equal(stateStore.getState().session.playCount, 2);
+      assert.equal(stateStore.getState().session.passes, 1);
+      assert.equal(stateStore.getState().session.fails, 1);
+
+      // Slow earlier beatmap (111) must not overwrite newer beatmap (222)
+      const slowPromise = provider.resolveBeatmap(111, 10);
+      provider.onBeatmapSelected(222);
+      await new Promise((r) => setTimeout(r, 120));
+      await slowPromise;
+      assert.equal(stateStore.getState().currentMap?.title, 'New Map');
+
+      // Cancelling pending lookup for local fallback prevents API overwrite
+      provider.cancelPendingBeatmap();
+      // stop() while a request is in flight must not throw
+      const pending = provider.refresh();
+      await provider.stop();
+      await pending;
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
 });

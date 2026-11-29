@@ -8,6 +8,7 @@ import { LazerLogWatcher } from './providers/lazer-log-watcher.js';
 import { OsuApiProvider } from './providers/osu-api-provider.js';
 import { TosuProvider } from './providers/tosu-provider.js';
 import { type RunningHttpServer, startHttpServer } from './server/http-server.js';
+import { sanitizeError } from './server/security.js';
 
 export async function bootstrap(rootDir: string = process.cwd()): Promise<{
   configStore: ConfigStore;
@@ -78,6 +79,7 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<{
             apiProvider?.onBeatmapSelected(beatmapId);
           },
           onBeatmapFallback: (info) => {
+            apiProvider?.cancelPendingBeatmap();
             const current = stateStore.getState().currentMap;
             if (
               current &&
@@ -157,6 +159,12 @@ const isMain = entryArg ? import.meta.url === pathToFileURL(path.resolve(entryAr
 if (isMain) {
   const app = await bootstrap();
   console.log(`osuLiveTrack listening at http://${app.server.host}:${app.server.port}/`);
+  process.on('unhandledRejection', (err) => {
+    console.error(
+      'Unhandled rejection:',
+      sanitizeError(err, [app.configStore.getClientSecret(), app.server.adminToken]),
+    );
+  });
   const handleSignal = async () => {
     await app.shutdown();
     process.exit(0);

@@ -43,6 +43,7 @@ export interface HttpServerOptions {
   webDir?: string;
   version?: string;
   adminToken?: string;
+  keepaliveMs?: number;
   onConfigUpdated?: (config: PublicConfig) => Promise<void> | void;
   onRefresh?: () => Promise<void> | void;
 }
@@ -130,7 +131,13 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   const version = options.version ?? '0.1.0';
   const startedAtMs = Date.now();
   const sseClients = new Set<ServerResponse>();
+  const pingClients = new Set<ServerResponse>();
   let activePort = options.configStore.getConfig().server.port;
+
+  const envKeepalive = Number(process.env.OLT_KEEPALIVE_MS);
+  const keepaliveMs =
+    options.keepaliveMs ??
+    (Number.isFinite(envKeepalive) && envKeepalive >= 50 ? envKeepalive : SSE_KEEPALIVE_MS);
 
   const unsubscribeState = options.stateStore.subscribe((nextState) => {
     const payload = `event: state\ndata: ${JSON.stringify(nextState)}\n\n`;
@@ -142,15 +149,16 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   });
 
   const keepaliveTimer = setInterval(() => {
-    for (const client of sseClients) {
+    const pingPayload = `event: ping\ndata: ${JSON.stringify({ ts: new Date().toISOString() })}\n\n`;
+    for (const client of pingClients) {
       if (!client.writableEnded) {
-        client.write(': keepalive\n\n');
+        client.write(pingPayload);
       }
     }
-  }, SSE_KEEPALIVE_MS);
+  }, keepaliveMs);
   keepaliveTimer.unref?.();
 
-  const server = http.createServer(async (req, res) => {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
     const rawHost = req.headers.host;
 
@@ -241,7 +249,9 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
           getConfig: () => options.configStore.getPublicConfig(),
           stateStore: demoStateStore,
         });
+        pingClients.add(res);
         req.on('close', () => {
+          pingClients.delete(res);
           unsubDemo();
           void demo.stop();
         });
@@ -251,9 +261,11 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
       const initial = options.stateStore.getState();
       res.write(`event: state\ndata: ${JSON.stringify(initial)}\n\n`);
       sseClients.add(res);
+      pingClients.add(res);
 
       req.on('close', () => {
         sseClients.delete(res);
+        pingClients.delete(res);
       });
       return;
     }
@@ -386,16 +398,40 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
 
       const ext = path.extname(candidate).toLowerCase();
       const mime = MIME_TYPES[ext] ?? 'application/octet-stream';
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'Cache-Control': ext === '.woff2' ? 'public, max-age=86400' : 'no-cache',
-        'X-Content-Type-Options': 'nosniff',
+      const stream = fs.createReadStream(candidate);
+      stream.on('error', (err) => {
+        if (!res.headersSent) {
+          sendJson(res, 500, {
+            error: sanitizeError(err, [options.configStore.getClientSecret(), adminToken]),
+          });
+        } else if (!res.writableEnded) {
+          res.end();
+        }
       });
-      fs.createReadStream(candidate).pipe(res);
+      stream.once('open', () => {
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Cache-Control': ext === '.woff2' ? 'public, max-age=86400' : 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        stream.pipe(res);
+      });
       return;
     }
 
     sendJson(res, 404, { error: 'Not Found' });
+  };
+
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      if (!res.headersSent) {
+        sendJson(res, 500, {
+          error: sanitizeError(err, [options.configStore.getClientSecret(), adminToken]),
+        });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
   });
 
   const config = options.configStore.getConfig();
@@ -419,12 +455,13 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     close: async () => {
       clearInterval(keepaliveTimer);
       unsubscribeState();
-      for (const client of sseClients) {
+      for (const client of pingClients) {
         if (!client.writableEnded) {
           client.end();
         }
       }
       sseClients.clear();
+      pingClients.clear();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => {
           if (err) reject(err);

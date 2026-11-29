@@ -135,4 +135,29 @@ describe('HistoryStore', () => {
     assert.equal(reset.playCount, 0);
     assert.equal(reset.startRank, 42200);
   });
+
+  it('bootstrap(rootDir) writes HistoryStore under rootDir/data/history.json rather than cwd', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olt-boot-'));
+    tempDirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({ server: { host: '127.0.0.1', port: 0 } }),
+    );
+    const { bootstrap } = await import('../src/index.js');
+    const app = await bootstrap(dir);
+    try {
+      app.historyStore.syncRankHistory({
+        userId: 55,
+        mode: 'osu',
+        apiRankHistory: [1000, 990],
+        currentRank: 980,
+        currentCountryRank: 100,
+        currentPp: 5000,
+        days: 7,
+      });
+      assert.equal(fs.existsSync(path.join(dir, 'data', 'history.json')), true);
+    } finally {
+      await app.shutdown();
+    }
+  });
 });
