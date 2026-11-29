@@ -1,0 +1,563 @@
+import type { HistoryStore } from '../core/history-store.js';
+import type { CurrentMapState, GameMode, HitCounts, PlaySummary } from '../core/types.js';
+import { sanitizeError } from '../server/security.js';
+import type { DataProvider, ProviderContext } from './types.js';
+import { calculateWhatIfPp, type DifficultyAttributes } from './what-if.js';
+
+type FetchLike = typeof fetch;
+
+interface OsuToken {
+  accessToken: string;
+  expiresAtMs: number;
+}
+
+interface RawOsuUser {
+  id: number;
+  username: string;
+  avatar_url?: string;
+  country_code?: string;
+  rank_history?: { data?: number[] };
+  statistics?: {
+    global_rank?: number | null;
+    country_rank?: number | null;
+    pp?: number | null;
+    hit_accuracy?: number | null;
+    play_count?: number | null;
+  };
+}
+
+interface RawOsuBeatmap {
+  id: number;
+  beatmapset_id: number;
+  version: string;
+  difficulty_rating: number;
+  bpm: number;
+  ar: number;
+  accuracy: number;
+  cs: number;
+  drain: number;
+  total_length: number;
+  max_combo?: number;
+  count_circles?: number;
+  count_sliders?: number;
+  count_spinners?: number;
+  status: string;
+  beatmapset?: {
+    id: number;
+    title: string;
+    artist: string;
+    creator: string;
+    covers?: {
+      cover?: string;
+      'cover@2x'?: string;
+      list?: string;
+    };
+  };
+}
+
+interface RawOsuScore {
+  id: number;
+  best_id?: number | null;
+  accuracy: number;
+  pp: number | null;
+  score?: number;
+  total_score?: number;
+  max_combo: number;
+  mods: Array<string | { acronym: string }>;
+  rank: string;
+  passed: boolean;
+  created_at?: string;
+  ended_at?: string;
+  statistics?: {
+    count_300?: number;
+    count_100?: number;
+    count_50?: number;
+    count_miss?: number;
+    count_geki?: number;
+    count_katu?: number;
+    great?: number;
+    ok?: number;
+    meh?: number;
+    miss?: number;
+  };
+  beatmap?: {
+    id: number;
+    version: string;
+    max_combo?: number;
+  };
+  beatmapset?: {
+    title: string;
+  };
+}
+
+class LruCache<K, V> {
+  private readonly maxEntries: number;
+  private readonly map = new Map<K, V>();
+
+  constructor(maxEntries = 100) {
+    this.maxEntries = maxEntries;
+  }
+
+  get(key: K): V | undefined {
+    const val = this.map.get(key);
+    if (val === undefined) return undefined;
+    this.map.delete(key);
+    this.map.set(key, val);
+    return val;
+  }
+
+  set(key: K, val: V): void {
+    if (this.map.has(key)) this.map.delete(key);
+    this.map.set(key, val);
+    if (this.map.size > this.maxEntries) {
+      const oldest = this.map.keys().next().value;
+      if (oldest !== undefined) this.map.delete(oldest);
+    }
+  }
+}
+
+function normalizeMods(mods: Array<string | { acronym: string }> | undefined): string[] {
+  if (!mods) return [];
+  return mods
+    .map((m) => (typeof m === 'string' ? m : m.acronym))
+    .filter((m) => Boolean(m) && m !== 'CL');
+}
+
+function normalizeHits(stats: RawOsuScore['statistics']): HitCounts | null {
+  if (!stats) return null;
+  return {
+    count300: stats.count_300 ?? stats.great ?? null,
+    count100: stats.count_100 ?? stats.ok ?? null,
+    count50: stats.count_50 ?? stats.meh ?? null,
+    countMiss: stats.count_miss ?? stats.miss ?? null,
+    countGeki: stats.count_geki ?? null,
+    countKatu: stats.count_katu ?? null,
+  };
+}
+
+function toPlaySummary(score: RawOsuScore): PlaySummary {
+  const accuracy = score.accuracy <= 1 ? score.accuracy * 100 : score.accuracy;
+  return {
+    scoreId: score.id,
+    beatmapTitle: score.beatmapset?.title ?? 'Unknown Beatmap',
+    difficulty: score.beatmap?.version ?? '',
+    grade: score.rank,
+    passed: score.passed,
+    accuracy: Math.round(accuracy * 100) / 100,
+    pp: score.pp !== null && score.pp !== undefined ? Math.round(score.pp * 10) / 10 : null,
+    ppIfFc: null,
+    score: score.total_score ?? score.score ?? 0,
+    combo: score.max_combo,
+    maxCombo: score.beatmap?.max_combo ?? null,
+    mods: normalizeMods(score.mods),
+    hits: normalizeHits(score.statistics),
+    isPersonalBest: Boolean(score.best_id),
+    playedAt: score.ended_at ?? score.created_at ?? new Date().toISOString(),
+    source: 'api',
+  };
+}
+
+export interface OsuApiProviderOptions {
+  historyStore: HistoryStore;
+  getClientSecret: () => string | null;
+  baseUrl?: string;
+  oauthUrl?: string;
+  userAgent?: string;
+  fetchImpl?: FetchLike;
+  selectDebounceMs?: number;
+  postSubmitDelaysMs?: [number, number];
+}
+
+export class OsuApiProvider implements DataProvider {
+  readonly name = 'osu-api';
+  private readonly historyStore: HistoryStore;
+  private readonly getClientSecret: () => string | null;
+  private readonly baseUrl: string;
+  private readonly oauthUrl: string;
+  private readonly userAgent: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly selectDebounceMs: number;
+  private readonly postSubmitDelaysMs: [number, number];
+
+  private ctx: ProviderContext | null = null;
+  private token: OsuToken | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private selectTimer: ReturnType<typeof setTimeout> | null = null;
+  private submitTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private inFlightRefresh: Promise<void> | null = null;
+  private beatmapCache = new LruCache<number, RawOsuBeatmap>(120);
+  private attrCache = new LruCache<string, DifficultyAttributes>(120);
+  private idleStreak = 0;
+
+  constructor(options: OsuApiProviderOptions) {
+    this.historyStore = options.historyStore;
+    this.getClientSecret = options.getClientSecret;
+    this.baseUrl = (options.baseUrl ?? 'https://osu.ppy.sh/api/v2').replace(/\/+$/, '');
+    this.oauthUrl = options.oauthUrl ?? 'https://osu.ppy.sh/oauth/token';
+    this.userAgent = options.userAgent ?? 'osuLiveTrack/0.1.0';
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.selectDebounceMs = options.selectDebounceMs ?? 400;
+    this.postSubmitDelaysMs = options.postSubmitDelaysMs ?? [2000, 6000];
+  }
+
+  async start(ctx: ProviderContext): Promise<void> {
+    this.ctx = ctx;
+    this.idleStreak = 0;
+    await this.refresh();
+    this.scheduleNextPoll();
+  }
+
+  async stop(): Promise<void> {
+    if (this.pollTimer) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (this.selectTimer) {
+      clearTimeout(this.selectTimer);
+      this.selectTimer = null;
+    }
+    for (const t of this.submitTimers.splice(0)) {
+      clearTimeout(t);
+    }
+    this.ctx = null;
+  }
+
+  onBeatmapSelected(beatmapId: number): void {
+    if (this.selectTimer) clearTimeout(this.selectTimer);
+    this.selectTimer = setTimeout(() => {
+      void this.resolveBeatmap(beatmapId);
+    }, this.selectDebounceMs);
+    this.selectTimer.unref?.();
+  }
+
+  onScoreSubmitted(): void {
+    this.idleStreak = 0;
+    for (const t of this.submitTimers.splice(0)) {
+      clearTimeout(t);
+    }
+    for (const delay of this.postSubmitDelaysMs) {
+      const timer = setTimeout(() => {
+        void this.refresh();
+      }, delay);
+      timer.unref?.();
+      this.submitTimers.push(timer);
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (this.inFlightRefresh) {
+      return this.inFlightRefresh;
+    }
+    this.inFlightRefresh = this.doRefresh().finally(() => {
+      this.inFlightRefresh = null;
+    });
+    return this.inFlightRefresh;
+  }
+
+  private scheduleNextPoll(): void {
+    if (!this.ctx) return;
+    if (this.pollTimer) clearTimeout(this.pollTimer);
+
+    const cfg = this.ctx.getConfig();
+    const baseMs = Math.max(15, cfg.server.pollIntervalSeconds) * 1000;
+    const state = this.ctx.stateStore.getState();
+    const isIdle = !state.lazerRunning && state.screenState === 'IDLE';
+    if (isIdle) {
+      this.idleStreak = Math.min(4, this.idleStreak + 1);
+    } else {
+      this.idleStreak = 0;
+    }
+
+    const delayMs = isIdle ? Math.min(300_000, baseMs * 2 ** (this.idleStreak - 1)) : baseMs;
+    this.pollTimer = setTimeout(async () => {
+      await this.refresh();
+      this.scheduleNextPoll();
+    }, delayMs);
+    this.pollTimer.unref?.();
+  }
+
+  private async ensureToken(): Promise<string> {
+    if (!this.ctx) throw new Error('Provider not started');
+    if (this.token && Date.now() < this.token.expiresAtMs - 60_000) {
+      return this.token.accessToken;
+    }
+
+    const cfg = this.ctx.getConfig();
+    const secret = this.getClientSecret();
+    if (!cfg.osu.clientId || !secret) {
+      throw new Error('Missing osu! OAuth client credentials');
+    }
+
+    const body = new URLSearchParams({
+      client_id: cfg.osu.clientId,
+      client_secret: secret,
+      grant_type: 'client_credentials',
+      scope: 'public',
+    });
+
+    const res = await this.fetchImpl(this.oauthUrl, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': this.userAgent,
+      },
+      body: body.toString(),
+    });
+
+    if (!res.ok) {
+      throw new Error(`OAuth token request failed (${res.status})`);
+    }
+
+    const json = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!json.access_token) {
+      throw new Error('OAuth response missing access_token');
+    }
+
+    const expiresInSec = Number(json.expires_in ?? 3600);
+    this.token = {
+      accessToken: json.access_token,
+      expiresAtMs: Date.now() + expiresInSec * 1000,
+    };
+    return this.token.accessToken;
+  }
+
+  private async apiRequest<T>(
+    endpointPath: string,
+    init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+    attempt = 0,
+  ): Promise<T> {
+    const token = await this.ensureToken();
+    const res = await this.fetchImpl(`${this.baseUrl}${endpointPath}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'User-Agent': this.userAgent,
+        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+
+    if (res.status === 429 && attempt < 3) {
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const baseDelay =
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
+      const jitter = Math.floor(Math.random() * 250);
+      await new Promise((r) => setTimeout(r, Math.min(10_000, baseDelay + jitter)));
+      return this.apiRequest<T>(endpointPath, init, attempt + 1);
+    }
+
+    if (res.status === 401 && attempt === 0) {
+      this.token = null;
+      return this.apiRequest<T>(endpointPath, init, attempt + 1);
+    }
+
+    if (!res.ok) {
+      throw new Error(`osu! API ${endpointPath} returned ${res.status}`);
+    }
+
+    return (await res.json()) as T;
+  }
+
+  private async doRefresh(): Promise<void> {
+    if (!this.ctx) return;
+    const cfg = this.ctx.getConfig();
+    const mode: GameMode = cfg.osu.mode;
+
+    try {
+      const user = await this.apiRequest<RawOsuUser>(
+        `/users/${encodeURIComponent(cfg.osu.username)}/${mode}`,
+      );
+
+      const globalRank = user.statistics?.global_rank ?? null;
+      const countryRank = user.statistics?.country_rank ?? null;
+      const pp = user.statistics?.pp ?? null;
+      const accuracy = user.statistics?.hit_accuracy ?? null;
+      const playCount = user.statistics?.play_count ?? null;
+
+      const historyResult = this.historyStore.syncRankHistory({
+        userId: user.id,
+        mode,
+        apiRankHistory: user.rank_history?.data ?? [],
+        currentRank: globalRank,
+        currentCountryRank: countryRank,
+        currentPp: pp,
+        days: cfg.overlay.days,
+        autoResetAfterIdleMinutes: cfg.session.autoResetAfterIdleMinutes,
+      });
+
+      const [recentScores, bestScores] = await Promise.all([
+        this.apiRequest<RawOsuScore[]>(
+          `/users/${user.id}/scores/recent?include_fails=1&mode=${mode}&limit=5`,
+        ).catch(() => []),
+        this.apiRequest<RawOsuScore[]>(
+          `/users/${user.id}/scores/best?mode=${mode}&limit=${cfg.overlay.recentBestCount}`,
+        ).catch(() => []),
+      ]);
+
+      const prevState = this.ctx.stateStore.getState();
+      let updatedSession = historyResult.session;
+      const latestScore = recentScores[0];
+      const bestScore = bestScores[0];
+
+      if (latestScore) {
+        const latest = toPlaySummary(latestScore);
+        // Hydrate startup score without inflating playCount on initial boot
+        if (prevState.lastPlay === null && prevState.connection.lastSyncedAt === null) {
+          this.historyStore.hydrateSeenScore(user.id, mode, latest.scoreId);
+        } else {
+          updatedSession = this.historyStore.recordPlay({
+            userId: user.id,
+            mode,
+            play: latest,
+          });
+        }
+      }
+
+      const recentBest = bestScore ? toPlaySummary(bestScore) : prevState.recentBest;
+      const lastPlay = latestScore ? toPlaySummary(latestScore) : prevState.lastPlay;
+      const nowIso = new Date().toISOString();
+
+      this.ctx.stateStore.replaceState((prev) => ({
+        ...prev,
+        mode: 'live',
+        gameMode: mode,
+        profile: {
+          userId: user.id,
+          username: user.username,
+          avatarUrl: user.avatar_url ?? null,
+          countryCode: user.country_code ?? null,
+          globalRank,
+          countryRank,
+          pp,
+          accuracy,
+          playCount,
+          source: 'api',
+        },
+        rankHistory: {
+          days: cfg.overlay.days,
+          delta: historyResult.delta,
+          bars: historyResult.bars,
+          source: 'api',
+        },
+        session: updatedSession,
+        lastPlay,
+        recentBest,
+        displayConfig: structuredClone(cfg.overlay),
+        connection: {
+          ...prev.connection,
+          apiStatus: 'ok',
+          lastSyncedAt: nowIso,
+          lastError: null,
+        },
+      }));
+    } catch (err) {
+      const sanitized = sanitizeError(err, [this.getClientSecret(), this.token?.accessToken]);
+      this.ctx.stateStore.setConnection({
+        apiStatus: 'error',
+        lastError: sanitized,
+      });
+    }
+  }
+
+  async resolveBeatmap(beatmapId: number): Promise<void> {
+    if (!this.ctx) return;
+    const cfg = this.ctx.getConfig();
+    const mode = cfg.osu.mode;
+
+    try {
+      let beatmap = this.beatmapCache.get(beatmapId);
+      if (!beatmap) {
+        beatmap = await this.apiRequest<RawOsuBeatmap>(`/beatmaps/${beatmapId}`);
+        this.beatmapCache.set(beatmapId, beatmap);
+      }
+
+      const attrKey = `${beatmapId}:${mode}:`;
+      let attrs = this.attrCache.get(attrKey);
+      if (!attrs) {
+        try {
+          const attrRes = await this.apiRequest<{
+            attributes?: {
+              star_rating?: number;
+              max_combo?: number;
+              aim_difficulty?: number;
+              speed_difficulty?: number;
+              flashlight_difficulty?: number;
+              slider_factor?: number;
+              overall_difficulty?: number;
+              approach_rate?: number;
+            };
+          }>(`/beatmaps/${beatmapId}/attributes`, {
+            method: 'POST',
+            body: { ruleset: mode },
+          });
+          if (attrRes.attributes) {
+            attrs = {
+              starRating: attrRes.attributes.star_rating ?? beatmap.difficulty_rating,
+              maxCombo: attrRes.attributes.max_combo ?? beatmap.max_combo ?? 500,
+              aimDifficulty: attrRes.attributes.aim_difficulty,
+              speedDifficulty: attrRes.attributes.speed_difficulty,
+              flashlightDifficulty: attrRes.attributes.flashlight_difficulty,
+              sliderFactor: attrRes.attributes.slider_factor,
+              overallDifficulty: attrRes.attributes.overall_difficulty ?? beatmap.accuracy,
+              approachRate: attrRes.attributes.approach_rate ?? beatmap.ar,
+              hitObjectCount:
+                (beatmap.count_circles ?? 0) +
+                  (beatmap.count_sliders ?? 0) +
+                  (beatmap.count_spinners ?? 0) || undefined,
+            };
+            this.attrCache.set(attrKey, attrs);
+          }
+        } catch {
+          // Fallback to beatmap base star rating
+        }
+      }
+
+      const fallbackAttrs: DifficultyAttributes = attrs ?? {
+        starRating: beatmap.difficulty_rating,
+        maxCombo: beatmap.max_combo ?? 500,
+        overallDifficulty: beatmap.accuracy,
+        approachRate: beatmap.ar,
+        hitObjectCount:
+          (beatmap.count_circles ?? 0) +
+            (beatmap.count_sliders ?? 0) +
+            (beatmap.count_spinners ?? 0) || undefined,
+      };
+
+      const whatIf = calculateWhatIfPp(fallbackAttrs, mode);
+      const coverUrl =
+        beatmap.beatmapset?.covers?.['cover@2x'] ??
+        beatmap.beatmapset?.covers?.cover ??
+        beatmap.beatmapset?.covers?.list ??
+        null;
+
+      const mapState: CurrentMapState = {
+        beatmapId: beatmap.id,
+        beatmapSetId: beatmap.beatmapset_id,
+        title: beatmap.beatmapset?.title ?? `Beatmap #${beatmap.id}`,
+        artist: beatmap.beatmapset?.artist ?? 'Unknown Artist',
+        mapper: beatmap.beatmapset?.creator ?? 'Unknown',
+        difficulty: beatmap.version,
+        coverUrl,
+        mods: [],
+        modRate: 1,
+        stars: fallbackAttrs.starRating,
+        baseStars: beatmap.difficulty_rating,
+        bpm: beatmap.bpm,
+        ar: beatmap.ar,
+        od: beatmap.accuracy,
+        cs: beatmap.cs,
+        hp: beatmap.drain,
+        lengthSeconds: beatmap.total_length,
+        status: beatmap.status,
+        whatIf,
+        source: 'api',
+      };
+
+      this.ctx.stateStore.setCurrentMap(mapState);
+    } catch {
+      // Unranked/local maps stay on log-fallback text cleanly
+    }
+  }
+}
