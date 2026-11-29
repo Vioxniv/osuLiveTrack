@@ -213,17 +213,19 @@ describe('LazerLogWatcher', () => {
   it('preserves multi-byte UTF-8 characters split across maxChunkBytes boundaries', () => {
     const dir = makeTempDir();
     const runtime = path.join(dir, 'runtime.log');
-    fs.writeFileSync(
-      runtime,
-      '2026-11-28 23:00:00 [verbose]: Invalidating working beatmap cache for アーティスト - 曲名 (Mapper) [Insane]\n',
-    );
+    const line =
+      '2026-11-28 23:00:00 [verbose]: Invalidating working beatmap cache for アーティスト - 曲名 (Mapper) [Insane]\n';
+    const rawBytes = Buffer.from(line, 'utf8');
+    // Split directly inside the first multi-byte UTF-8 character ('ア', 3 bytes)
+    const splitInsideUtf8 = rawBytes.indexOf(Buffer.from('ア', 'utf8')) + 1;
+    fs.writeFileSync(runtime, rawBytes);
 
     const fallbacks: Array<{ artist: string; title: string }> = [];
     const watcher = new LazerLogWatcher({
       logsDir: dir,
       pollIntervalMs: 0,
       readFromEnd: false,
-      maxChunkBytes: 41,
+      maxChunkBytes: splitInsideUtf8,
       callbacks: {
         onScreenState: () => {},
         onBeatmapId: () => {},
@@ -234,7 +236,6 @@ describe('LazerLogWatcher', () => {
     });
 
     watcher.pollNow(true);
-    watcher.pollNow(false);
     watcher.pollNow(false);
     watcher.pollNow(false);
 
