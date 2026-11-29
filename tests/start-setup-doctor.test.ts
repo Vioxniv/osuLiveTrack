@@ -297,16 +297,22 @@ test('scripts/start.mjs auto-builds dist/ from clean state, prints clean banner,
     const urlsRes = await fetch(`${baseUrl}api/urls`);
     assert.equal(urlsRes.status, 200);
 
-    const exitCode = await new Promise<number | null>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('Timed out waiting for exit')), 5_000);
-      child.once('exit', (code) => {
-        clearTimeout(t);
-        resolve(code);
-      });
-      child.kill(process.platform === 'win32' ? 'SIGTERM' : 'SIGINT');
-    });
+    const exitResult = await new Promise<{ code: number | null; signal: string | null }>(
+      (resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Timed out waiting for exit')), 5_000);
+        child.once('exit', (code, signal) => {
+          clearTimeout(t);
+          resolve({ code, signal });
+        });
+        child.kill(process.platform === 'win32' ? 'SIGTERM' : 'SIGINT');
+      },
+    );
 
-    assert.equal(exitCode, 0);
+    if (process.platform === 'win32') {
+      assert.ok(exitResult.code === 0 || exitResult.signal === 'SIGTERM');
+    } else {
+      assert.equal(exitResult.code, 0);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
