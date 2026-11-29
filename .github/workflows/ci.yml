@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: Verify (${{ matrix.os }}, Node ${{ matrix.node }})
@@ -29,9 +33,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run test:smoke
+      - run: node scripts/smoke.mjs --fresh-start
       - run: npm run leak-scan
-      - name: Security audit (non-blocking)
-        run: npm audit --omit=dev || true
+      - name: Security audit (critical production dependencies)
+        run: npm audit --omit=dev --audit-level=critical
 
   playwright:
     name: Playwright Overlays (ubuntu-latest, Node 22)

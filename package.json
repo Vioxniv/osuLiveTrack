@@ -23,6 +23,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
+    "test:smoke": "node scripts/smoke.mjs",
     "test:e2e": "node tests/overlay.playwright.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
