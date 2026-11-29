@@ -6,6 +6,7 @@ import { buildCapabilitiesMatrix, StateStore } from './core/state-store.js';
 import { DemoProvider } from './providers/demo-provider.js';
 import { LazerLogWatcher } from './providers/lazer-log-watcher.js';
 import { OsuApiProvider } from './providers/osu-api-provider.js';
+import { TosuProvider } from './providers/tosu-provider.js';
 import { type RunningHttpServer, startHttpServer } from './server/http-server.js';
 
 export async function bootstrap(rootDir: string = process.cwd()): Promise<{
@@ -32,8 +33,13 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<{
   let demoProvider: DemoProvider | null = null;
   let apiProvider: OsuApiProvider | null = null;
   let logWatcher: LazerLogWatcher | null = null;
+  let tosuProvider: TosuProvider | null = null;
 
   const stopProviders = async () => {
+    if (tosuProvider) {
+      await tosuProvider.stop();
+      tosuProvider = null;
+    }
     if (logWatcher) {
       logWatcher.stop();
       logWatcher = null;
@@ -113,6 +119,9 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<{
         },
       });
       logWatcher.start();
+
+      tosuProvider = new TosuProvider();
+      await tosuProvider.start(ctx);
     } else {
       demoProvider = new DemoProvider();
       await demoProvider.start(ctx);
