@@ -10,6 +10,7 @@ import { DemoProvider } from '../dist/providers/demo-provider.js';
 import { startHttpServer } from '../dist/server/http-server.js';
 
 const SCREENSHOTS_DIR = path.resolve(process.cwd(), 'tests', '__screenshots__');
+const DOC_ASSETS_DIR = path.resolve(process.cwd(), 'docs', 'assets');
 
 const SCENARIOS = [
   { name: 'slot', query: 'layout=slot&w=462&h=540&demo=1', w: 462, h: 540 },
@@ -184,10 +185,16 @@ async function run() {
         assert.ok(metrics.shellOpacity < 0.9, `${sc.name}: expected dimmed opacity`);
       }
 
+      const shotPath = path.join(SCREENSHOTS_DIR, `${sc.name}.png`);
       await page.screenshot({
-        path: path.join(SCREENSHOTS_DIR, `${sc.name}.png`),
+        path: shotPath,
         omitBackground: true,
       });
+
+      if (sc.name === 'slot' || sc.name === 'slot-compact') {
+        fs.mkdirSync(DOC_ASSETS_DIR, { recursive: true });
+        fs.copyFileSync(shotPath, path.join(DOC_ASSETS_DIR, `preview-${sc.name}.png`));
+      }
 
       await context.close();
       console.log(`Playwright OK: ${sc.name} (${sc.w}x${sc.h})`);
