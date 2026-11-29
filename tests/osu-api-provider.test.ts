@@ -191,7 +191,10 @@ describe('OsuApiProvider', () => {
       // Debounced beatmap selection + cache reuse
       provider.onBeatmapSelected(9999);
       provider.onBeatmapSelected(1234);
-      await new Promise((r) => setTimeout(r, 80));
+      const debounceDeadline = Date.now() + 1000;
+      while (beatmapHits < 1 && Date.now() < debounceDeadline) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
       assert.equal(beatmapHits, 1);
       assert.equal(stateStore.getState().currentMap?.title, 'Test Song');
       assert.ok((stateStore.getState().currentMap?.whatIf?.acc98 ?? 0) > 0);
@@ -203,7 +206,10 @@ describe('OsuApiProvider', () => {
       // Score submit triggers scheduled refreshes
       const beforeUserHits = userHits;
       provider.onScoreSubmitted();
-      await new Promise((r) => setTimeout(r, 140));
+      const refreshDeadline = Date.now() + 1500;
+      while (userHits < beforeUserHits + 2 && Date.now() < refreshDeadline) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
       assert.ok(userHits >= beforeUserHits + 2);
       assert.equal(tokenHits, 1);
     } finally {
