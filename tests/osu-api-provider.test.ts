@@ -170,7 +170,7 @@ describe('OsuApiProvider', () => {
       baseUrl: `http://127.0.0.1:${port}/api/v2`,
       oauthUrl: `http://127.0.0.1:${port}/oauth/token`,
       selectDebounceMs: 30,
-      postSubmitDelaysMs: [30, 80],
+      postSubmitDelaysMs: [30, 220],
     });
 
     try {
@@ -192,7 +192,10 @@ describe('OsuApiProvider', () => {
       provider.onBeatmapSelected(9999);
       provider.onBeatmapSelected(1234);
       const debounceDeadline = Date.now() + 1000;
-      while (beatmapHits < 1 && Date.now() < debounceDeadline) {
+      while (
+        stateStore.getState().currentMap?.title !== 'Test Song' &&
+        Date.now() < debounceDeadline
+      ) {
         await new Promise((r) => setTimeout(r, 15));
       }
       assert.equal(beatmapHits, 1);
