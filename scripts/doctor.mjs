@@ -89,6 +89,9 @@ export async function runDoctor(options = {}) {
   const { sanitizeError } = await import(
     pathToFileURL(path.join(distSourceRoot, 'dist', 'server', 'security.js')).href
   );
+  const { formatHostForUrl } = await import(
+    pathToFileURL(path.join(distSourceRoot, 'dist', 'server', 'http-server.js')).href
+  );
 
   // 2. Config validation (read-only)
   const configFile = path.join(rootDir, 'config.json');
@@ -123,11 +126,25 @@ export async function runDoctor(options = {}) {
   const hasSecret = Boolean(secret && secret.length > 0);
   const hasCreds = configStore.hasCredentials();
   const localSecretFile = path.join(rootDir, 'config.local.json');
+  const altSecretFile = path.join(rootDir, '.secrets', 'osu.json');
+  const fileHasSecret = (filePath) => {
+    try {
+      if (!fs.existsSync(filePath)) return false;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const direct = typeof parsed?.clientSecret === 'string' ? parsed.clientSecret.trim() : '';
+      const nested =
+        typeof parsed?.osu?.clientSecret === 'string' ? parsed.osu.clientSecret.trim() : '';
+      return Boolean(direct || nested);
+    } catch {
+      return false;
+    }
+  };
 
   // 3. Credentials
   let secretSource = 'none';
-  if (env.OSU_CLIENT_SECRET) secretSource = 'env';
-  else if (fs.existsSync(localSecretFile)) secretSource = 'config.local.json';
+  if (env.OSU_CLIENT_SECRET?.trim()) secretSource = 'env';
+  else if (hasSecret && fileHasSecret(localSecretFile)) secretSource = 'config.local.json';
+  else if (hasSecret && fileHasSecret(altSecretFile)) secretSource = '.secrets/osu.json';
 
   if (hasCreds) {
     lines.push(`[OK] Credentials: present (clientId=${cfg.osu.clientId}, secret=${secretSource})`);
@@ -137,12 +154,17 @@ export async function runDoctor(options = {}) {
     );
   }
 
-  if (process.platform !== 'win32' && fs.existsSync(localSecretFile)) {
-    const mode = fs.statSync(localSecretFile).mode & 0o777;
-    if ((mode & 0o077) !== 0) {
-      lines.push(
-        `[WARN] Permissions: config.local.json mode is ${mode.toString(8)} (recommend 600)`,
-      );
+  if (process.platform !== 'win32') {
+    for (const [label, secretPath] of [
+      ['config.local.json', localSecretFile],
+      ['.secrets/osu.json', altSecretFile],
+    ]) {
+      if (fs.existsSync(secretPath)) {
+        const mode = fs.statSync(secretPath).mode & 0o777;
+        if ((mode & 0o077) !== 0) {
+          lines.push(`[WARN] Permissions: ${label} mode is ${mode.toString(8)} (recommend 600)`);
+        }
+      }
     }
   }
 
@@ -267,13 +289,14 @@ export async function runDoctor(options = {}) {
 
   // 6. Server / port check
   const { host, port } = cfg.server;
+  const urlHost = formatHostForUrl(host);
   if (port === 0) {
-    lines.push(`[OK] Port ${host}:0: ephemeral port configured`);
+    lines.push(`[OK] Port ${urlHost}:0: ephemeral port configured`);
   } else {
     let probedServer = false;
     if (fetchImpl) {
       try {
-        const healthRes = await fetchImpl(`http://${host}:${port}/api/health`, {
+        const healthRes = await fetchImpl(`http://${urlHost}:${port}/api/health`, {
           signal: AbortSignal.timeout(2_000),
         });
         if (healthRes.ok) {
@@ -282,7 +305,7 @@ export async function runDoctor(options = {}) {
             probedServer = true;
             let lastUpdateText = 'unknown';
             try {
-              const stateRes = await fetchImpl(`http://${host}:${port}/api/state`, {
+              const stateRes = await fetchImpl(`http://${urlHost}:${port}/api/state`, {
                 signal: AbortSignal.timeout(2_000),
               });
               if (stateRes.ok) {
@@ -295,7 +318,7 @@ export async function runDoctor(options = {}) {
               // ignore state sub-fetch error
             }
             lines.push(
-              `[OK] Server: running at http://${host}:${port}/ (mode=${health.mode}, version=${health.version}, last state ${lastUpdateText})`,
+              `[OK] Server: running at http://${urlHost}:${port}/ (mode=${health.mode}, version=${health.version}, last state ${lastUpdateText})`,
             );
           }
         }
@@ -307,10 +330,10 @@ export async function runDoctor(options = {}) {
     if (!probedServer) {
       const inUse = await isPortOpen(host, port);
       if (inUse) {
-        lines.push(`[FAIL] Port ${host}:${port}: already in use by another process`);
+        lines.push(`[FAIL] Port ${urlHost}:${port}: already in use by another process`);
         blocking += 1;
       } else {
-        lines.push(`[OK] Port ${host}:${port}: free (ready for npm start)`);
+        lines.push(`[OK] Port ${urlHost}:${port}: free (ready for npm start)`);
       }
     }
   }

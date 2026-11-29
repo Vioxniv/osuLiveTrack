@@ -57,8 +57,12 @@ export interface OverlayUrls {
   minimal: string;
 }
 
+export function formatHostForUrl(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
 export function buildOverlayUrls(host: string, port: number): OverlayUrls {
-  const base = `http://${host}:${port}`;
+  const base = `http://${formatHostForUrl(host)}:${port}`;
   return {
     dashboard: `${base}/`,
     noHandcam: `${base}/overlay/tracker?layout=slot&w=462&h=540`,

@@ -8,6 +8,7 @@ import test from 'node:test';
 import { runDoctor } from '../scripts/doctor.mjs';
 import { runSetup } from '../scripts/setup.mjs';
 import { bootstrap } from '../src/index.ts';
+import { buildOverlayUrls } from '../src/server/http-server.ts';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
@@ -51,6 +52,11 @@ test('GET /api/urls returns dashboard and preset Streamlabs URLs', async () => {
       assert.ok(urls.wide.includes('layout=wide'));
       assert.ok(urls.compact.includes('layout=compact'));
       assert.ok(urls.minimal.includes('layout=minimal'));
+      assert.equal(buildOverlayUrls('::1', 3721).dashboard, 'http://[::1]:3721/');
+      assert.equal(
+        buildOverlayUrls('::1', 3721).noHandcam,
+        'http://[::1]:3721/overlay/tracker?layout=slot&w=462&h=540',
+      );
     } finally {
       await app.shutdown();
     }
@@ -210,7 +216,30 @@ test('runDoctor is read-only, redacts paths & secrets by default, and probes liv
       await running.shutdown();
     }
 
-    // 3. Invalid config produces non-zero exit code
+    // 3. Alternate secret file .secrets/osu.json detection (and never leaks secret)
+    const altDir = path.join(dir, 'alt-secret');
+    fs.mkdirSync(path.join(altDir, '.secrets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(altDir, 'config.json'),
+      JSON.stringify({ osu: { username: 'Vioxniv', mode: 'osu', clientId: '12345' } }),
+    );
+    fs.writeFileSync(
+      path.join(altDir, '.secrets', 'osu.json'),
+      JSON.stringify({ clientSecret: 'test-secret-not-real' }),
+      { mode: 0o600 },
+    );
+    const altRes = await runDoctor({
+      rootDir: altDir,
+      distSourceRoot: REPO_ROOT,
+      env: {},
+      homeDir: fakeHome,
+      offline: true,
+    });
+    const altOut = altRes.lines.join('\n');
+    assert.match(altOut, /secret=\.secrets\/osu\.json/);
+    assert.equal(altOut.includes('test-secret-not-real'), false);
+
+    // 4. Invalid config produces non-zero exit code
     const badDir = path.join(dir, 'bad');
     fs.mkdirSync(badDir, { recursive: true });
     fs.writeFileSync(path.join(badDir, 'config.json'), '{not-valid-json');
