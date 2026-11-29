@@ -197,15 +197,43 @@ describe('TosuProvider', () => {
             accuracy: 99,
             combo: { current: 100, max: 100 },
             pp: { current: 50, fc: 100 },
-            mods: { name: 'NM' },
+            mods: { name: 'HD' },
           },
         }),
       );
-      setTimeout(() => socket.close(), 50);
+      setTimeout(() => {
+        // Non-play idle frame must NOT wipe existing currentMap.mods
+        socket.send(
+          JSON.stringify({
+            state: { number: 5, name: 'select-song' },
+            play: { mods: { name: '' } },
+          }),
+        );
+      }, 25);
+      setTimeout(() => {
+        // Active NM frame MUST clear currentMap.mods
+        socket.send(
+          JSON.stringify({
+            state: { number: 2, name: 'play' },
+            beatmap: { time: { live: 1000, lastObject: 2000 }, stats: { stars: { total: 4.5 } } },
+            play: {
+              accuracy: 99,
+              combo: { current: 100, max: 100 },
+              pp: { current: 50, fc: 100 },
+              mods: { name: 'NM' },
+            },
+          }),
+        );
+      }, 45);
+      setTimeout(() => socket.close(), 75);
     });
 
     try {
       await provider.start({ getConfig: () => configStore.getPublicConfig(), stateStore });
+      await waitFor(() => stateStore.getState().live.active);
+      assert.deepEqual(stateStore.getState().currentMap?.mods, ['HD']);
+      await waitFor(() => !stateStore.getState().live.active);
+      assert.deepEqual(stateStore.getState().currentMap?.mods, ['HD']);
       await waitFor(() => stateStore.getState().live.active);
       assert.deepEqual(stateStore.getState().currentMap?.mods, []);
 

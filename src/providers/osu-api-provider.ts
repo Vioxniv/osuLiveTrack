@@ -429,13 +429,19 @@ export class OsuApiProvider implements DataProvider {
         autoResetAfterIdleMinutes: cfg.session.autoResetAfterIdleMinutes,
       });
 
+      let recentFetchOk = false;
       const [recentScores, bestScores] = await Promise.all([
         this.apiRequest<RawOsuScore[]>(
           `/users/${user.id}/scores/recent?include_fails=1&mode=${mode}&limit=5`,
-        ).catch(() => []),
+        )
+          .then((list) => {
+            recentFetchOk = true;
+            return list;
+          })
+          .catch(() => [] as RawOsuScore[]),
         this.apiRequest<RawOsuScore[]>(
           `/users/${user.id}/scores/best?mode=${mode}&limit=${cfg.overlay.recentBestCount}`,
-        ).catch(() => []),
+        ).catch(() => [] as RawOsuScore[]),
       ]);
       if (this.stopped || this.ctx !== ctx) return;
 
@@ -444,22 +450,24 @@ export class OsuApiProvider implements DataProvider {
       const latestScore = recentScores[0];
       const bestScore = bestScores[0];
 
-      if (recentScores.length > 0) {
-        if (!this.hydrated) {
-          for (const score of recentScores) {
-            this.historyStore.hydrateSeenScore(user.id, mode, score.id);
-          }
-        } else {
-          for (const score of [...recentScores].reverse()) {
-            updatedSession = this.historyStore.recordPlay({
-              userId: user.id,
-              mode,
-              play: toPlaySummary(score),
-            });
+      if (recentFetchOk) {
+        if (recentScores.length > 0) {
+          if (!this.hydrated) {
+            for (const score of recentScores) {
+              this.historyStore.hydrateSeenScore(user.id, mode, score.id);
+            }
+          } else {
+            for (const score of [...recentScores].reverse()) {
+              updatedSession = this.historyStore.recordPlay({
+                userId: user.id,
+                mode,
+                play: toPlaySummary(score),
+              });
+            }
           }
         }
+        this.hydrated = true;
       }
-      this.hydrated = true;
 
       const recentBest = bestScore ? toPlaySummary(bestScore) : prevState.recentBest;
       const lastPlay = latestScore ? toPlaySummary(latestScore) : prevState.lastPlay;

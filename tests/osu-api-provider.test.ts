@@ -277,8 +277,13 @@ describe('OsuApiProvider', () => {
         return;
       }
       if (url.includes('/scores/recent')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
         if (pollNum === 1) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end('{}');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (pollNum === 2) {
           res.end(
             JSON.stringify([
               {
@@ -399,11 +404,15 @@ describe('OsuApiProvider', () => {
     });
 
     try {
+      // Poll 1: /scores/recent returns 500 -> must NOT mark hydrated
       await provider.start({ getConfig: () => configStore.getPublicConfig(), stateStore });
-      // First sync must hydrate without counting the historical play
       assert.equal(stateStore.getState().session.playCount, 0);
 
-      // Second sync with 2 unseen plays (1 fail + 1 pass) must record both
+      // Poll 2: first successful /scores/recent must hydrate without counting the historical play
+      await provider.refresh();
+      assert.equal(stateStore.getState().session.playCount, 0);
+
+      // Poll 3: 2 unseen plays (1 fail + 1 pass) must record both
       await provider.refresh();
       assert.equal(stateStore.getState().session.playCount, 2);
       assert.equal(stateStore.getState().session.passes, 1);

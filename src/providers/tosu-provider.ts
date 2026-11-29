@@ -198,7 +198,7 @@ export class TosuProvider implements DataProvider {
         try {
           const payload = JSON.parse(data.toString()) as TosuV2Payload;
           const mapped = mapTosuPayloadToLive(payload);
-          const hasMods = payload.play?.mods !== undefined;
+          const hasPlayMods = mapped.live.active && payload.play?.mods !== undefined;
           this.ctx.stateStore.replaceState((prev) => ({
             ...prev,
             live: mapped.live,
@@ -206,7 +206,7 @@ export class TosuProvider implements DataProvider {
               ? {
                   ...prev.currentMap,
                   stars: mapped.modAdjustedStars ?? prev.currentMap.stars,
-                  mods: hasMods ? mapped.live.mods : prev.currentMap.mods,
+                  mods: hasPlayMods ? mapped.live.mods : prev.currentMap.mods,
                 }
               : prev.currentMap,
           }));
