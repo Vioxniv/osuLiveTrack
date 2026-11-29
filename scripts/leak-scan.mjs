@@ -31,18 +31,18 @@ function isTextFile(filePath) {
 }
 
 function listCandidateFiles() {
-  try {
-    const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    });
-    return out
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-  } catch {
-    return [];
+  const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  const files = out
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (files.length === 0) {
+    throw new Error('git ls-files returned 0 candidate files');
   }
+  return files;
 }
 
 function buildRules() {
@@ -70,12 +70,12 @@ function buildRules() {
     {
       name: 'Hardcoded OSU_CLIENT_SECRET',
       regex:
-        /OSU_CLIENT_SECRET\s*[:=]\s*["']?(?!YOUR_|PLACEHOLDER|<|process\.env)[A-Za-z0-9._-]{16,}["']?/g,
+        /OSU_CLIENT_SECRET\s*[:=]\s*["']?(?!YOUR_|PLACEHOLDER|test-secret-not-real|<|process\.env)[A-Za-z0-9._-]{16,}["']?/g,
     },
     {
       name: 'Hardcoded clientSecret value',
       regex:
-        /"clientSecret"\s*:\s*"(?!YOUR_OAUTH_CLIENT_SECRET|YOUR_|PLACEHOLDER|<)[A-Za-z0-9._-]{12,}"/g,
+        /"clientSecret"\s*:\s*"(?!YOUR_OAUTH_CLIENT_SECRET|YOUR_|PLACEHOLDER|test-secret-not-real|<)[A-Za-z0-9._-]{12,}"/g,
     },
     {
       name: 'Bearer token literal',

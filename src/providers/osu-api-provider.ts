@@ -187,7 +187,11 @@ export class OsuApiProvider implements DataProvider {
   private inFlightRefresh: Promise<void> | null = null;
   private beatmapCache = new LruCache<number, RawOsuBeatmap>(120);
   private attrCache = new LruCache<string, DifficultyAttributes>(120);
+  private activeControllers = new Set<AbortController>();
   private idleStreak = 0;
+  private stopped = false;
+  private hydrated = false;
+  private selectionSeq = 0;
 
   constructor(options: OsuApiProviderOptions) {
     this.historyStore = options.historyStore;
@@ -202,12 +206,19 @@ export class OsuApiProvider implements DataProvider {
 
   async start(ctx: ProviderContext): Promise<void> {
     this.ctx = ctx;
+    this.stopped = false;
+    this.hydrated = false;
+    this.selectionSeq = 0;
     this.idleStreak = 0;
     await this.refresh();
-    this.scheduleNextPoll();
+    if (!this.stopped) {
+      this.scheduleNextPoll();
+    }
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    this.selectionSeq += 1;
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
@@ -219,13 +230,30 @@ export class OsuApiProvider implements DataProvider {
     for (const t of this.submitTimers.splice(0)) {
       clearTimeout(t);
     }
+    for (const controller of this.activeControllers) {
+      controller.abort();
+    }
+    this.activeControllers.clear();
     this.ctx = null;
+    if (this.inFlightRefresh) {
+      await this.inFlightRefresh.catch(() => {});
+    }
+  }
+
+  cancelPendingBeatmap(): void {
+    this.selectionSeq += 1;
+    if (this.selectTimer) {
+      clearTimeout(this.selectTimer);
+      this.selectTimer = null;
+    }
   }
 
   onBeatmapSelected(beatmapId: number): void {
+    this.selectionSeq += 1;
+    const seq = this.selectionSeq;
     if (this.selectTimer) clearTimeout(this.selectTimer);
     this.selectTimer = setTimeout(() => {
-      void this.resolveBeatmap(beatmapId);
+      void this.resolveBeatmap(beatmapId, seq);
     }, this.selectDebounceMs);
     this.selectTimer.unref?.();
   }
@@ -276,8 +304,18 @@ export class OsuApiProvider implements DataProvider {
     this.pollTimer.unref?.();
   }
 
+  private async fetchWithAbort(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    this.activeControllers.add(controller);
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      this.activeControllers.delete(controller);
+    }
+  }
+
   private async ensureToken(): Promise<string> {
-    if (!this.ctx) throw new Error('Provider not started');
+    if (this.stopped || !this.ctx) throw new Error('Provider stopped');
     if (this.token && Date.now() < this.token.expiresAtMs - 60_000) {
       return this.token.accessToken;
     }
@@ -295,7 +333,7 @@ export class OsuApiProvider implements DataProvider {
       scope: 'public',
     });
 
-    const res = await this.fetchImpl(this.oauthUrl, {
+    const res = await this.fetchWithAbort(this.oauthUrl, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
@@ -327,8 +365,9 @@ export class OsuApiProvider implements DataProvider {
     init: { method?: 'GET' | 'POST'; body?: unknown } = {},
     attempt = 0,
   ): Promise<T> {
+    if (this.stopped || !this.ctx) throw new Error('Provider stopped');
     const token = await this.ensureToken();
-    const res = await this.fetchImpl(`${this.baseUrl}${endpointPath}`, {
+    const res = await this.fetchWithAbort(`${this.baseUrl}${endpointPath}`, {
       method: init.method ?? 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -345,6 +384,7 @@ export class OsuApiProvider implements DataProvider {
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
       const jitter = Math.floor(Math.random() * 250);
       await new Promise((r) => setTimeout(r, Math.min(10_000, baseDelay + jitter)));
+      if (this.stopped) throw new Error('Provider stopped');
       return this.apiRequest<T>(endpointPath, init, attempt + 1);
     }
 
@@ -361,14 +401,16 @@ export class OsuApiProvider implements DataProvider {
   }
 
   private async doRefresh(): Promise<void> {
-    if (!this.ctx) return;
-    const cfg = this.ctx.getConfig();
+    const ctx = this.ctx;
+    if (this.stopped || !ctx) return;
+    const cfg = ctx.getConfig();
     const mode: GameMode = cfg.osu.mode;
 
     try {
       const user = await this.apiRequest<RawOsuUser>(
         `/users/${encodeURIComponent(cfg.osu.username)}/${mode}`,
       );
+      if (this.stopped || this.ctx !== ctx) return;
 
       const globalRank = user.statistics?.global_rank ?? null;
       const countryRank = user.statistics?.country_rank ?? null;
@@ -387,39 +429,51 @@ export class OsuApiProvider implements DataProvider {
         autoResetAfterIdleMinutes: cfg.session.autoResetAfterIdleMinutes,
       });
 
+      let recentFetchOk = false;
       const [recentScores, bestScores] = await Promise.all([
         this.apiRequest<RawOsuScore[]>(
           `/users/${user.id}/scores/recent?include_fails=1&mode=${mode}&limit=5`,
-        ).catch(() => []),
+        )
+          .then((list) => {
+            recentFetchOk = true;
+            return list;
+          })
+          .catch(() => [] as RawOsuScore[]),
         this.apiRequest<RawOsuScore[]>(
           `/users/${user.id}/scores/best?mode=${mode}&limit=${cfg.overlay.recentBestCount}`,
-        ).catch(() => []),
+        ).catch(() => [] as RawOsuScore[]),
       ]);
+      if (this.stopped || this.ctx !== ctx) return;
 
-      const prevState = this.ctx.stateStore.getState();
+      const prevState = ctx.stateStore.getState();
       let updatedSession = historyResult.session;
       const latestScore = recentScores[0];
       const bestScore = bestScores[0];
 
-      if (latestScore) {
-        const latest = toPlaySummary(latestScore);
-        // Hydrate startup score without inflating playCount on initial boot
-        if (prevState.lastPlay === null && prevState.connection.lastSyncedAt === null) {
-          this.historyStore.hydrateSeenScore(user.id, mode, latest.scoreId);
-        } else {
-          updatedSession = this.historyStore.recordPlay({
-            userId: user.id,
-            mode,
-            play: latest,
-          });
+      if (recentFetchOk) {
+        if (recentScores.length > 0) {
+          if (!this.hydrated) {
+            for (const score of recentScores) {
+              this.historyStore.hydrateSeenScore(user.id, mode, score.id);
+            }
+          } else {
+            for (const score of [...recentScores].reverse()) {
+              updatedSession = this.historyStore.recordPlay({
+                userId: user.id,
+                mode,
+                play: toPlaySummary(score),
+              });
+            }
+          }
         }
+        this.hydrated = true;
       }
 
       const recentBest = bestScore ? toPlaySummary(bestScore) : prevState.recentBest;
       const lastPlay = latestScore ? toPlaySummary(latestScore) : prevState.lastPlay;
       const nowIso = new Date().toISOString();
 
-      this.ctx.stateStore.replaceState((prev) => ({
+      ctx.stateStore.replaceState((prev) => ({
         ...prev,
         mode: 'live',
         gameMode: mode,
@@ -453,17 +507,20 @@ export class OsuApiProvider implements DataProvider {
         },
       }));
     } catch (err) {
+      if (this.stopped || this.ctx !== ctx) return;
       const sanitized = sanitizeError(err, [this.getClientSecret(), this.token?.accessToken]);
-      this.ctx.stateStore.setConnection({
+      ctx.stateStore.setConnection({
         apiStatus: 'error',
         lastError: sanitized,
       });
     }
   }
 
-  async resolveBeatmap(beatmapId: number): Promise<void> {
-    if (!this.ctx) return;
-    const cfg = this.ctx.getConfig();
+  async resolveBeatmap(beatmapId: number, seq?: number): Promise<void> {
+    const ctx = this.ctx;
+    if (this.stopped || !ctx) return;
+    const expectedSeq = seq ?? this.selectionSeq;
+    const cfg = ctx.getConfig();
     const mode = cfg.osu.mode;
 
     try {
@@ -472,6 +529,7 @@ export class OsuApiProvider implements DataProvider {
         beatmap = await this.apiRequest<RawOsuBeatmap>(`/beatmaps/${beatmapId}`);
         this.beatmapCache.set(beatmapId, beatmap);
       }
+      if (this.stopped || this.ctx !== ctx || expectedSeq !== this.selectionSeq) return;
 
       const attrKey = `${beatmapId}:${mode}:`;
       let attrs = this.attrCache.get(attrKey);
@@ -513,6 +571,7 @@ export class OsuApiProvider implements DataProvider {
           // Fallback to beatmap base star rating
         }
       }
+      if (this.stopped || this.ctx !== ctx || expectedSeq !== this.selectionSeq) return;
 
       const fallbackAttrs: DifficultyAttributes = attrs ?? {
         starRating: beatmap.difficulty_rating,
@@ -555,7 +614,7 @@ export class OsuApiProvider implements DataProvider {
         source: 'api',
       };
 
-      this.ctx.stateStore.setCurrentMap(mapState);
+      ctx.stateStore.setCurrentMap(mapState);
     } catch {
       // Unranked/local maps stay on log-fallback text cleanly
     }

@@ -266,4 +266,130 @@ describe('HTTP Server & Security Hardening', () => {
     assert.equal(sanitized.includes('abcdefghijklmnop123456'), false);
     assert.equal(sanitized.includes('[REDACTED]'), true);
   });
+
+  it('emits named SSE ping events so idle overlays stay alive', async () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({ server: { host: '127.0.0.1', port: 0 } }),
+    );
+    const configStore = new ConfigStore({ rootDir: dir, env: {} });
+    const historyStore = new HistoryStore({ filePath: path.join(dir, 'history.json') });
+    const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+    const server = await startHttpServer({
+      configStore,
+      historyStore,
+      stateStore,
+      keepaliveMs: 60,
+    });
+
+    try {
+      const received = await new Promise<string>((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: server.port,
+            path: '/api/stream',
+            headers: { Host: `127.0.0.1:${server.port}` },
+          },
+          (res) => {
+            let buffer = '';
+            res.on('data', (chunk: Buffer) => {
+              buffer += chunk.toString('utf8');
+              if (buffer.includes('event: ping')) {
+                req.destroy();
+                resolve(buffer);
+              }
+            });
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      assert.equal(received.includes('event: ping'), true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('catches handler rejections and file stream errors without crashing the server', async () => {
+    const dir = makeTempDir();
+    const webDir = path.join(dir, 'web');
+    fs.mkdirSync(webDir, { recursive: true });
+    const unreadable = path.join(webDir, 'secret.txt');
+    fs.writeFileSync(unreadable, 'hello');
+    fs.chmodSync(unreadable, 0o000);
+
+    const secret = 'test-secret-not-real';
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({ server: { host: '127.0.0.1', port: 0 } }),
+    );
+    const configStore = new ConfigStore({ rootDir: dir, env: { OSU_CLIENT_SECRET: secret } });
+    const historyStore = new HistoryStore({ filePath: path.join(dir, 'history.json') });
+    historyStore.resetSession = () => {
+      throw new Error(`Boom with ${secret}`);
+    };
+    const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+    const server = await startHttpServer({
+      configStore,
+      historyStore,
+      stateStore,
+      webDir,
+      onRefresh: async () => {
+        throw new Error(`Refresh boom ${secret}`);
+      },
+    });
+
+    try {
+      const resetErr = await rawRequest({
+        port: server.port,
+        method: 'POST',
+        path: '/api/session/reset',
+        headers: {
+          Host: `127.0.0.1:${server.port}`,
+          'X-OLT-Admin-Token': server.adminToken,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(resetErr.status, 500);
+      assert.equal(resetErr.body.includes(secret), false);
+      assert.equal(resetErr.body.includes('[REDACTED]'), true);
+
+      const refreshErr = await rawRequest({
+        port: server.port,
+        method: 'POST',
+        path: '/api/refresh',
+        headers: {
+          Host: `127.0.0.1:${server.port}`,
+          'X-OLT-Admin-Token': server.adminToken,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(refreshErr.status, 500);
+      assert.equal(refreshErr.body.includes(secret), false);
+
+      // Broken static file (if non-root) or health check proves server stays alive
+      await rawRequest({
+        port: server.port,
+        path: '/secret.txt',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      const stillAlive = await rawRequest({
+        port: server.port,
+        path: '/api/health',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(stillAlive.status, 200);
+    } finally {
+      try {
+        fs.chmodSync(unreadable, 0o644);
+      } catch {
+        // Ignore cleanup permission reset
+      }
+      await server.close();
+    }
+  });
 });

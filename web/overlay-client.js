@@ -59,7 +59,7 @@ function parseQueryOverrides() {
 
   const w = parseIntParam(qs.get('w'), 240, 1920);
   if (w !== undefined) out.w = w;
-  const h = parseIntParam(qs.get('h'), 56, 1080);
+  const h = parseIntParam(qs.get('h'), 48, 1080);
   if (h !== undefined) out.h = h;
   const scale = parseFloatParam(qs.get('scale'), 0.25, 4);
   if (scale !== undefined) out.scale = scale;
@@ -123,6 +123,9 @@ function parseQueryOverrides() {
   if (qs.get('debug') === '1' || qs.get('debug') === 'true') out.debug = true;
   if (qs.get('state') === 'offline' || qs.get('state') === 'stale')
     out.forceConnState = qs.get('state');
+
+  const watchdogMs = parseIntParam(qs.get('watchdogMs'), 100, 120000);
+  if (watchdogMs !== undefined) out.watchdogMs = watchdogMs;
 
   const fps = Number(qs.get('fps'));
   if (Number.isInteger(fps) && fps >= 10 && fps <= 60) out.fps = fps;
@@ -494,9 +497,15 @@ function renderMinimal(state, cfg) {
   const rankDelta = state.rankHistory?.delta ?? 0;
   const deltaText =
     rankDelta > 0 ? `▲${rankDelta}` : rankDelta < 0 ? `▼${Math.abs(rankDelta)}` : '0';
+  const deltaColor =
+    rankDelta > 0
+      ? 'var(--olt-success)'
+      : rankDelta < 0
+        ? 'var(--olt-error)'
+        : 'var(--olt-text-secondary)';
   return `
     <section class="olt-panel">
-      <span class="olt-num" style="font-weight:700">#${fmtNum(state.profile.globalRank)} <span style="color:var(--olt-success)">${esc(deltaText)}</span></span>
+      <span class="olt-num" style="font-weight:700">#${fmtNum(state.profile.globalRank)} <span data-role="minimal-delta" style="color:${deltaColor}">${esc(deltaText)}</span></span>
       <span class="olt-truncate" style="font-size:12px;color:var(--olt-text-secondary)">${esc(mapText)}</span>
       <span class="olt-pill olt-num">${cfg.days}d</span>
     </section>
@@ -552,11 +561,12 @@ function renderState(state) {
 
 function resetWatchdog() {
   if (watchdogTimer) clearTimeout(watchdogTimer);
+  const timeoutMs = overrides.watchdogMs || 35000;
   watchdogTimer = setTimeout(() => {
     connStatus = 'stale';
     renderBadges(lastState);
     scheduleReconnect();
-  }, 32000);
+  }, timeoutMs);
 }
 
 function scheduleReconnect() {
@@ -593,6 +603,14 @@ function connectSse() {
       renderState(parsed);
     } catch {
       // Ignore malformed SSE frames
+    }
+  });
+
+  eventSource.addEventListener('ping', () => {
+    resetWatchdog();
+    if (connStatus === 'stale' || connStatus === 'offline') {
+      connStatus = lastState?.mode === 'demo' ? 'demo' : 'live';
+      renderBadges(lastState);
     }
   });
 

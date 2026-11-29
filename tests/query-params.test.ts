@@ -33,7 +33,7 @@ describe('parseOverlayQueryParams', () => {
 
   it('rejects out-of-range numbers and malformed hex colors', () => {
     const params = new URLSearchParams(
-      'w=9999&h=50&scale=10&accent=red&accent2=%2312345&days=99&fps=5&theme=invalid',
+      'w=9999&h=20&scale=10&accent=red&accent2=%2312345&days=99&fps=5&theme=invalid',
     );
     const parsed = parseOverlayQueryParams(params);
     assert.deepEqual(parsed, {});
