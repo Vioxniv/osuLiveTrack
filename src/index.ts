@@ -4,6 +4,8 @@ import { ConfigStore } from './core/config-store.js';
 import { HistoryStore } from './core/history-store.js';
 import { buildCapabilitiesMatrix, StateStore } from './core/state-store.js';
 import { DemoProvider } from './providers/demo-provider.js';
+import { LazerLogWatcher } from './providers/lazer-log-watcher.js';
+import { OsuApiProvider } from './providers/osu-api-provider.js';
 import { type RunningHttpServer, startHttpServer } from './server/http-server.js';
 
 export async function bootstrap(rootDir: string = process.cwd()): Promise<{
@@ -27,11 +29,97 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<{
     }),
   );
 
-  const demoProvider = new DemoProvider();
-  await demoProvider.start({
-    getConfig: () => configStore.getPublicConfig(),
-    stateStore,
-  });
+  let demoProvider: DemoProvider | null = null;
+  let apiProvider: OsuApiProvider | null = null;
+  let logWatcher: LazerLogWatcher | null = null;
+
+  const stopProviders = async () => {
+    if (logWatcher) {
+      logWatcher.stop();
+      logWatcher = null;
+    }
+    if (apiProvider) {
+      await apiProvider.stop();
+      apiProvider = null;
+    }
+    if (demoProvider) {
+      await demoProvider.stop();
+      demoProvider = null;
+    }
+  };
+
+  const startProviders = async () => {
+    await stopProviders();
+    const ctx = {
+      getConfig: () => configStore.getPublicConfig(),
+      stateStore,
+    };
+
+    if (configStore.hasCredentials()) {
+      apiProvider = new OsuApiProvider({
+        historyStore,
+        getClientSecret: () => configStore.getClientSecret(),
+      });
+      await apiProvider.start(ctx);
+
+      logWatcher = new LazerLogWatcher({
+        logsDir: configStore.resolveLogsPath(),
+        callbacks: {
+          onScreenState: (screenState, lazerRunning) => {
+            stateStore.setScreenState(screenState, lazerRunning);
+          },
+          onBeatmapId: (beatmapId) => {
+            apiProvider?.onBeatmapSelected(beatmapId);
+          },
+          onBeatmapFallback: (info) => {
+            const current = stateStore.getState().currentMap;
+            if (
+              current &&
+              current.source === 'api' &&
+              current.title === info.title &&
+              current.difficulty === info.difficulty
+            ) {
+              return;
+            }
+            stateStore.setCurrentMap({
+              beatmapId: null,
+              beatmapSetId: null,
+              title: info.title,
+              artist: info.artist,
+              mapper: info.mapper,
+              difficulty: info.difficulty,
+              coverUrl: null,
+              mods: [],
+              modRate: 1,
+              stars: null,
+              baseStars: null,
+              bpm: null,
+              ar: null,
+              od: null,
+              cs: null,
+              hp: null,
+              lengthSeconds: null,
+              status: 'local',
+              whatIf: null,
+              source: 'log',
+            });
+          },
+          onScoreSubmitted: () => {
+            apiProvider?.onScoreSubmitted();
+          },
+          onStatus: (logStatus) => {
+            stateStore.setConnection({ logStatus });
+          },
+        },
+      });
+      logWatcher.start();
+    } else {
+      demoProvider = new DemoProvider();
+      await demoProvider.start(ctx);
+    }
+  };
+
+  await startProviders();
 
   const server = await startHttpServer({
     configStore,
@@ -39,16 +127,17 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<{
     stateStore,
     webDir: path.join(rootDir, 'web'),
     onRefresh: async () => {
-      await demoProvider.refresh();
+      if (apiProvider) await apiProvider.refresh();
+      else if (demoProvider) await demoProvider.refresh();
     },
     onConfigUpdated: async () => {
-      await demoProvider.refresh();
+      await startProviders();
     },
   });
 
   const shutdown = async () => {
     await server.close();
-    await demoProvider.stop();
+    await stopProviders();
   };
 
   return { configStore, historyStore, stateStore, server, shutdown };
