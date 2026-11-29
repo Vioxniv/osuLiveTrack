@@ -3,6 +3,20 @@ const VALID_THEMES = new Set(['vidoxlabs', 'dark-glass', 'osu-pink', 'minimal-tr
 const VALID_PANELS = new Set(['now-playing', 'live', 'session', 'recent-best', 'rank-graph']);
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
+function parseIntParam(raw, min, max) {
+  if (raw === null || raw.trim() === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < min || num > max) return undefined;
+  return num;
+}
+
+function parseFloatParam(raw, min, max) {
+  if (raw === null || raw.trim() === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) return undefined;
+  return num;
+}
+
 function parseQueryOverrides() {
   const qs = new URLSearchParams(window.location.search);
   const path = window.location.pathname;
@@ -43,12 +57,12 @@ function parseQueryOverrides() {
     }
   }
 
-  const w = Number(qs.get('w'));
-  if (Number.isInteger(w) && w >= 240 && w <= 1920) out.w = w;
-  const h = Number(qs.get('h'));
-  if (Number.isInteger(h) && h >= 120 && h <= 1080) out.h = h;
-  const scale = Number(qs.get('scale'));
-  if (Number.isFinite(scale) && scale >= 0.25 && scale <= 4) out.scale = scale;
+  const w = parseIntParam(qs.get('w'), 240, 1920);
+  if (w !== undefined) out.w = w;
+  const h = parseIntParam(qs.get('h'), 56, 1080);
+  if (h !== undefined) out.h = h;
+  const scale = parseFloatParam(qs.get('scale'), 0.25, 4);
+  if (scale !== undefined) out.scale = scale;
 
   const theme = qs.get('theme');
   if (theme && VALID_THEMES.has(theme)) out.theme = theme;
@@ -57,15 +71,15 @@ function parseQueryOverrides() {
   const accent2 = qs.get('accent2');
   if (accent2 && HEX_RE.test(accent2)) out.accent2 = accent2;
 
-  const radius = Number(qs.get('radius'));
-  if (Number.isInteger(radius) && radius >= 0 && radius <= 32) out.radius = radius;
-  const opacity = Number(qs.get('opacity'));
-  if (Number.isFinite(opacity) && opacity >= 0 && opacity <= 1) out.opacity = opacity;
+  const radius = parseIntParam(qs.get('radius'), 0, 32);
+  if (radius !== undefined) out.radius = radius;
+  const opacity = parseFloatParam(qs.get('opacity'), 0, 1);
+  if (opacity !== undefined) out.opacity = opacity;
 
   if (qs.get('glass') === '0' || qs.get('glass') === 'false') out.glass = false;
   if (qs.get('glass') === '1' || qs.get('glass') === 'true') out.glass = true;
 
-  const days = Number(qs.get('days'));
+  const days = parseIntParam(qs.get('days'), 7, 30);
   if (days === 7 || days === 14 || days === 30) out.days = days;
 
   const panelsRaw = qs.get('panels');

@@ -8,7 +8,7 @@ export const SLOT_DEFAULTS = {
   wideW: 640,
   wideH: 200,
   minW: 240,
-  minH: 120,
+  minH: 56,
   maxW: 1920,
   maxH: 1080,
 } as const;

@@ -1,125 +1,125 @@
 ![osuLiveTrack Banner](docs/assets/banner.svg)
 
-> **Project Status:** Initial documentation, architecture, visual design system, and repository scaffold (`v0.1.0-docs`). Runtime code and tests land next in `v0.1`. All visuals below are design previews/placeholders.
+**osuLiveTrack** is a lightweight, open-source Streamlabs Desktop / OBS Browser Source overlay and rolling rank tracker built primarily for **osu!lazer** on **macOS, Windows, and Linux**.
 
-**osuLiveTrack** is a lightweight, open-source Streamlabs Browser Source overlay and rank progress tracker built primarily for **osu!lazer** on **macOS, Windows, and Linux**.
-
-Its centerpiece is an **inverted rolling rank bar graph** (default 7 days, configurable up to 30 days) so viewers can immediately see weekly rank growth at a glance, paired with a live **current beatmap card** and **post-play scoring & session stats** — without requiring Windows-only RAM scraping.
+Its centerpiece is an **inverted rolling rank bar graph** (7, 14, or 30 days) so viewers can see weekly rank climb at a glance, paired with **Now Playing**, **What-If / Live PP**, **Session & Last Play**, and **Recent Best** panels inside a transparent `462×540` (or `462×256` compact) Streamlabs slot.
 
 ---
 
-## Why osuLiveTrack?
+## Screenshots (Rendered via Playwright)
 
-Existing osu! overlays generally fall into two buckets:
-- **RAM memory readers** (such as `tosu` or `StreamCompanion`): great for live mid-song PP on Windows/Linux, but **not supported on macOS**, where System Integrity Protection (SIP) and Hardened Runtime block cross-process memory reading.
-- **Polling stat trackers** (such as `osu-tracker`): track session deltas via the osu! API, but don't provide a modern, Streamlabs-ready visual rank progression graph or live osu!lazer beatmap state out of the box.
+| Slot (`462×540`, Default) | Slot Compact (`462×256`, With-Cam) |
+| --- | --- |
+| ![Slot Overlay](tests/__screenshots__/slot.png) | ![Slot Compact Overlay](tests/__screenshots__/slot-compact.png) |
 
-**osuLiveTrack** bridges that gap cleanly across every desktop OS osu!lazer runs on:
-1. Tails **osu!lazer's local log files** (`runtime.log` + `network.log`) for instant screen transitions, active beatmap detection, and score-submission triggers — zero special OS permissions required.
-2. Enriches telemetry with **osu! API v2** (OAuth2 Client Credentials) to seed your daily `rank_history` immediately on day one and fetch beatmap artwork, star ratings, and submitted score stats.
-3. Serves sleek, transparent-background **Streamlabs Browser Source** routes over a local loopback server (`http://127.0.0.1:3727`) with live SSE updates and a zero-config **Demo Mode** for sizing your stream layout first.
-
----
-
-## Overlay Preview & Streamlabs Routes
-
-![Overlay Design Preview](docs/assets/overlay-preview.svg)
-
-Add any route below as a **Browser Source** in Streamlabs Desktop (or OBS Studio). A clean URL stays synced live with edits you make in the dashboard; optional query parameters (`?days=14&theme=osu-pink`) let you override settings per source.
-
-| Route | Purpose | Recommended Size |
+| Wide (`640×200`) | Compact (`360×120`) | Minimal (`360×56`) |
 | --- | --- | --- |
-| `/overlay/full` | Combined stack: Rank Graph + Now Playing + Session & Last Play | `360 × 460` |
-| `/overlay/rank-graph` | Standalone rolling 7d / 14d / 30d inverted rank bar graph | `360 × 220` |
-| `/overlay/now-playing` | Standalone beatmap cover, metadata, and `PLAYING` / `BROWSING` / `RESULTS` / `IDLE` state | `360 × 120` |
-| `/overlay/session` | Standalone session rank/PP delta, play count, and latest play summary | `360 × 110` |
-
-See [docs/STREAMLABS_SETUP.md](docs/STREAMLABS_SETUP.md) for the step-by-step Streamlabs walkthrough.
+| ![Wide Overlay](tests/__screenshots__/wide.png) | ![Compact Overlay](tests/__screenshots__/compact.png) | ![Minimal Overlay](tests/__screenshots__/minimal.png) |
 
 ---
 
-## Key Features
+## Quick Start
 
-- **Inverted Rising Rank Bar Graph:** Lower rank numbers are better in osu!, so bars scale upward as you climb (`worst = 28%`, `best = 100%`, `flat = 60%`). Seeded immediately from osu! API v2 `rank_history` and updated live from local snapshots (`data/history.json`) bucketed by your local calendar day.
-- **Cross-Platform osu!lazer Detection:** Automatically locates osu!lazer's log directory on macOS (`~/Library/Application Support/osu/logs`), Windows (`%APPDATA%/osu/logs`), and Linux (`$XDG_DATA_HOME/osu/logs` / `~/.local/share/osu/logs`), handling timestamped log rotation across game restarts.
-- **Instant Post-Play & Session Tracking:** Listens for osu!lazer's `Score submission completed!` event to refresh your latest play (grade, accuracy, PP, combo, mods) and session deltas without hammering API rate limits.
-- **Local / Unranked Map Fallback:** When playing unsubmitted or local beatmaps, falls back gracefully to map metadata parsed directly from `runtime.log`.
-- **Built-in Setup Dashboard (`/`):** Configure your osu! username, game mode (`osu`, `taiko`, `fruits`, `mania`), OAuth Client ID/Secret, theme preset (`dark-glass`, `osu-pink`, `minimal-transparent`), day window, and section toggles with a live preview and one-click **Copy Streamlabs URL**.
-- **Privacy & Security by Design:** Binds to `127.0.0.1` by default, stores credentials in gitignored `config.json`, and never exposes `clientSecret` or OAuth bearer tokens to browser views or SSE streams.
-
----
-
-## Architecture Overview
-
-![Architecture Diagram](docs/assets/architecture.svg)
-
-`osuLiveTrack` separates external telemetry (`src/providers/`), state & persistence (`src/core/`), local HTTP/SSE delivery (`src/server/`), and rendering (`web/`). Because all overlays consume a normalized `TrackerState` stream rather than raw osu! API payloads, future providers (such as optional `tosu` WebSocket support on Windows/Linux or `client.realm` local score reading) can be plugged in without touching overlay UI code.
-
-Read the full technical specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
----
-
-## Planned Quick Start (`v0.1`)
-
-Once the `v0.1` runtime lands, running `osuLiveTrack` will require **Node.js 20+** (or Bun):
+Requires **Node.js 20+**:
 
 ```bash
 git clone https://github.com/Vioxniv/osuLiveTrack.git
 cd osuLiveTrack
-npm install
+npm ci
+npm run build
 npm start
 ```
 
-1. Open `http://127.0.0.1:3727/` in your browser (starts in **Demo Mode** immediately so you can preview overlays right away).
-2. Create an OAuth application in your [osu! account settings](https://osu.ppy.sh/home/account/edit#oauth) (no callback URL needed) and paste your **Client ID**, **Client Secret**, and **Username** into the dashboard.
-3. Click **Copy Streamlabs URL** and paste it into a Streamlabs **Browser Source** (`360 × 460` for `/overlay/full`).
+1. Open **`http://127.0.0.1:3727/`** in your browser. `osuLiveTrack` starts in **Demo Mode** immediately so you can preview and size Streamlabs right away.
+2. Create an OAuth application in your [osu! account settings](https://osu.ppy.sh/home/account/edit#oauth) (leave Callback URL blank).
+3. Provide your credentials securely:
+   - Paste **Username** and **Client ID** in the Setup Dashboard (saved to gitignored `config.json`), and supply your **Client Secret** via `OSU_CLIENT_SECRET` env var or the dashboard secret field (saved only to gitignored `config.local.json`, mode `0600`).
+   - **Never commit `config.json`, `config.local.json`, `.secrets/`, `.env*`, or `data/` to git.** Your secret is never returned by `/api/config`, `/api/state`, `/api/stream`, or error logs.
 
 ---
 
-## Repository Structure
+## Streamlabs Desktop & OBS Setup
 
-```text
-osuLiveTrack/
-├── docs/
-│   ├── ARCHITECTURE.md                  # System architecture, log signatures, API & state contracts
-│   ├── DESIGN.md                        # --olt-* visual tokens, crystal glass shell, themes, a11y
-│   ├── STREAMLABS_SETUP.md              # OAuth setup, Streamlabs Browser Source & OS path guide
-│   ├── assets/
-│   │   ├── banner.svg                   # Repository header banner
-│   │   ├── overlay-preview.svg          # Design preview placeholder & Streamlabs layout guide
-│   │   └── architecture.svg             # 4-stage telemetry pipeline diagram
-│   └── superpowers/specs/
-│       └── 2026-11-28-osulivetrack-design.md  # Approved project design specification
-├── src/
-│   ├── providers/                       # DataProvider contract (OsuApi, LazerLogWatcher, Demo)
-│   ├── core/                            # StateStore, HistoryStore, ConfigStore
-│   └── server/                          # Local HTTP + SSE server (127.0.0.1:3727)
-├── web/                                 # Setup Dashboard (/) & Streamlabs overlays (/overlay/*)
-├── tests/                               # Unit & contract test plans
-├── config.example.json                  # Safe configuration template
-├── package.json                         # Node 20+ ES module package manifest
-└── LICENSE                              # MIT License
-```
+1. In Streamlabs Desktop, click **`+` Add Source → Browser Source**.
+2. Paste your copied URL from the Setup Dashboard (for example: `http://127.0.0.1:3727/overlay/tracker?layout=slot&w=462&h=540`).
+3. Set **Width** and **Height** to match your slot (`462 × 540` for no-cam slot, `462 × 256` for with-cam compact slot).
+4. Leave **Custom CSS** empty (the page background is already transparent, with `12px` inner padding for rounded scene frames).
+5. Uncheck **Shutdown source when not visible** (keeps SSE connected when switching scenes); **Refresh browser when scene becomes active** is optional since SSE auto-reconnects silently.
+
+**OBS Studio equivalent:** Add **Browser** source → set URL, Width, and Height → leave Custom CSS empty → uncheck **Shutdown source when not visible**.
+
+See [docs/STREAMLABS_SETUP.md](docs/STREAMLABS_SETUP.md) for full details and troubleshooting.
 
 ---
 
-## Documentation Index
+## Layouts & Legacy Route Presets
 
-- **[Architecture Blueprint](docs/ARCHITECTURE.md)** — Provider contracts, verified osu!lazer log signatures, OAuth2 polling & debouncing, local-day rank bucketing, and SSE API.
-- **[Visual Design System](docs/DESIGN.md)** — `--olt-*` tokens, double-bezel crystal glass specification, contrast rules, theme presets, and accessibility fallbacks.
-- **[Streamlabs Setup Guide](docs/STREAMLABS_SETUP.md)** — OAuth credential setup, Browser Source dimensions, live SSE sync vs. query overrides, and OS troubleshooting.
-- **[Design Specification](docs/superpowers/specs/2026-11-28-osulivetrack-design.md)** — Project scope, non-goals, architectural trade-offs, and settled design decisions.
+| Route / Query | Dimensions | Purpose |
+| --- | --- | --- |
+| `/overlay/tracker?layout=slot&w=462&h=540` | `462 × 540` | Default full vertical stack (Rank Graph, Now Playing, Live/What-If, Session & Last Play) |
+| `/overlay/tracker?layout=slot-compact&w=462&h=256` | `462 × 256` | Compact 2-column preset for scenes with a camera |
+| `/overlay/tracker?layout=wide&w=640&h=200` | `640 × 200` | Horizontal bar layout |
+| `/overlay/tracker?layout=compact&w=360&h=120` | `360 × 120` | Single-card Now Playing strip |
+| `/overlay/tracker?layout=minimal&w=360&h=56` | `360 × 56` | Single-line under-cam ticker |
+| `/overlay/full`, `/overlay/rank-graph`, `/overlay/now-playing`, `/overlay/session` | Preset sizes | Backward-compatible presets powered by the same renderer |
+
+---
+
+## URL Query Parameters
+
+Query parameters override `config.json` defaults per Browser Source:
+
+| Parameter | Values / Range | Default | Description |
+| --- | --- | --- | --- |
+| `layout` | `slot`, `slot-compact`, `wide`, `compact`, `minimal` | `slot` | Responsive container layout |
+| `w` / `h` | `240..1920` / `56..1080` | `462` / `540` | Exact root overlay dimensions in pixels |
+| `scale` | `0.25..4` | `1` | Uniform CSS zoom multiplier |
+| `theme` | `vidoxlabs`, `dark-glass`, `osu-pink`, `minimal-transparent` | `vidoxlabs` | Visual preset |
+| `accent` / `accent2` | `#RRGGBB` | `#8B5CF6` / `#06B6D4` | Primary and secondary gradient accents |
+| `radius` | `0..32` | `16` | Panel corner radius in pixels |
+| `opacity` | `0..1` | `0.88` | Panel background opacity |
+| `glass` | `0` or `1` | `1` | Toggle backdrop blur (`0` = solid dark panel) |
+| `days` | `7`, `14`, `30` | `7` | Rolling rank bar graph window |
+| `panels` | Comma list of `now-playing,live,session,recent-best,rank-graph` | `now-playing,live,session,rank-graph` | Visible panels |
+| `order` | Comma list of panel IDs | `now-playing,live,session,rank-graph` | Display order |
+| `hide` | Comma list of panel IDs | — | Panels to exclude from this source |
+| `hideStats` | `0` or `1` | `0` | Hide star/BPM/AR/OD/mod chips on Now Playing |
+| `lang` | BCP-47 tag (e.g. `en-US`) | `en` | Locale formatting tag |
+| `demo` | `0` or `1` | `0` | Force deterministic Demo Mode preview |
+| `debug` | `0` or `1` | `0` | Show sanitized connection/error status pills |
+| `fps` | `10..60` | `60` | Frame-rate cap for number tween animations |
 
 ---
 
-## Roadmap
+## Capability Matrix by OS
 
-- **v0.1 — Core Server & Overlays:** Implement `LazerLogWatcher`, `OsuApiProvider`, `DemoProvider`, `StateStore`, `HistoryStore`, `ConfigStore`, local HTTP/SSE server, Setup Dashboard, and all four Streamlabs overlay routes with full unit tests.
-- **v0.2 — Polish & Packaging:** Double-clickable macOS `.command` / Windows `.bat` launchers, `bun build --compile` single-executable releases, custom CSS theme overrides, and live Streamlabs screenshots replacing placeholder diagrams.
-- **Future Extensions:** Optional `TosuProvider` (Windows/Linux live mid-song PP/combo bridge) and read-only `RealmProvider` (`client.realm` offline score history).
+| Capability | macOS | Windows | Linux | How It Works |
+| --- | --- | --- | --- | --- |
+| **Baseline (Maps, Screens, Rank Graph, Session, Last Play, Recent Best)** | Supported | Supported | Supported | osu!lazer log tailing (`runtime.log` + `network.log`) + osu! API v2 |
+| **Calculated What-If PP (95/98/99/100%)** | Supported | Supported | Supported | Cached osu! API v2 beatmap attributes (`POST /beatmaps/{id}/attributes`) |
+| **Live Mid-Song PP, Combo & Hit Counts** | Shows `—` | Supported (opt-in) | Supported (opt-in) | Optional `TosuProvider` WebSocket client (`ws://127.0.0.1:24050/websocket/v2`) |
+
+> **Why no RAM reading on macOS?** Apple's System Integrity Protection (SIP) and Hardened Runtime block cross-process memory inspection, and `tosu` has no native macOS build. `osuLiveTrack` never disables OS protections or asks for Accessibility/Screen Recording permissions.
 
 ---
+
+## Troubleshooting
+
+- **Blank Browser Source:** Verify `npm start` is running on `http://127.0.0.1:3727/` and check Width/Height in Streamlabs match your `w=`/`h=` params.
+- **Stale / Reconnecting pill:** The overlay dims and displays `RECONNECTING…` if the local server stops, then resumes automatically over SSE with exponential backoff when the server returns.
+- **osu!lazer logs not detected:** Launch osu!lazer once so it creates its logs folder (`~/Library/Application Support/osu/logs` on macOS, `%APPDATA%\osu\logs` on Windows, `~/.local/share/osu/logs` on Linux), or set `lazer.logsPath` in the dashboard.
+- **Port already in use:** Change `server.port` in `config.json` (or via the dashboard).
+
+---
+
+## Documentation & Architecture
+
+![Architecture Diagram](docs/assets/architecture.svg)
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — `TrackerState` v2 schema, `DataProvider` contracts, security model, osu!lazer log signatures, and `what-if` PP calculation.
+- [docs/DESIGN.md](docs/DESIGN.md) — `--olt-*` tokens, self-hosted Inter + JetBrains Mono fonts, `vidoxlabs` theme, container-query layouts, and accessibility fallbacks.
+- [docs/STREAMLABS_SETUP.md](docs/STREAMLABS_SETUP.md) — Detailed Streamlabs/OBS walkthrough.
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright © 2026 Vioxniv.
+MIT License — see [LICENSE](LICENSE). Copyright © 2026 Vioxniv.

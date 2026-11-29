@@ -67,6 +67,7 @@
   --olt-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --olt-bg-primary: #0a0a12;
+  --olt-bg-rgb: 10, 10, 18;
   --olt-bg-secondary: #0f1020;
   --olt-bg-tertiary: #17182b;
   --olt-border-hairline: rgba(255, 255, 255, 0.12);
@@ -99,6 +100,7 @@
 
 [data-theme='dark-glass'] {
   --olt-bg-primary: #0a0a0e;
+  --olt-bg-rgb: 10, 10, 14;
   --olt-bg-secondary: #12121a;
   --olt-bg-tertiary: #1c1c24;
   --olt-border-subtle: #27272a;
@@ -106,6 +108,7 @@
 
 [data-theme='osu-pink'] {
   --olt-bg-primary: #0d0910;
+  --olt-bg-rgb: 13, 9, 16;
   --olt-bg-secondary: #15101b;
   --olt-bg-tertiary: #201828;
   --olt-accent: #ff66aa;
@@ -114,8 +117,9 @@
 }
 
 [data-theme='minimal-transparent'] {
-  --olt-bg-primary: rgba(10, 10, 18, 0.24);
-  --olt-bg-secondary: rgba(15, 16, 32, 0.3);
+  --olt-bg-primary: rgba(10, 10, 18, 0.35);
+  --olt-bg-rgb: 10, 10, 18;
+  --olt-bg-secondary: rgba(15, 16, 32, 0.45);
   --olt-bg-tertiary: rgba(255, 255, 255, 0.08);
   --olt-border-hairline: rgba(255, 255, 255, 0.08);
 }
