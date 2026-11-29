@@ -245,7 +245,10 @@ function renderBadges(state) {
   } else if (effectiveConn === 'connecting') {
     chips.push('<span class="olt-pill olt-pill--info">CONNECTING</span>');
   } else if (state?.mode === 'demo' || overrides.demo) {
-    chips.push('<span class="olt-pill olt-pill--warn">DEMO</span>');
+    const layout = rootEl.dataset.layout;
+    const label =
+      layout === 'slot' || layout === 'wide' ? 'Demo data — run setup to go live' : 'DEMO';
+    chips.push(`<span class="olt-pill olt-pill--warn">${label}</span>`);
   }
 
   if (overrides.debug && state?.connection) {

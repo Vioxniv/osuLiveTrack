@@ -48,6 +48,27 @@ export interface HttpServerOptions {
   onRefresh?: () => Promise<void> | void;
 }
 
+export interface OverlayUrls {
+  dashboard: string;
+  noHandcam: string;
+  handcam: string;
+  wide: string;
+  compact: string;
+  minimal: string;
+}
+
+export function buildOverlayUrls(host: string, port: number): OverlayUrls {
+  const base = `http://${host}:${port}`;
+  return {
+    dashboard: `${base}/`,
+    noHandcam: `${base}/overlay/tracker?layout=slot&w=462&h=540`,
+    handcam: `${base}/overlay/tracker?layout=slot-compact&w=462&h=256`,
+    wide: `${base}/overlay/tracker?layout=wide&w=640&h=200`,
+    compact: `${base}/overlay/tracker?layout=compact&w=360&h=120`,
+    minimal: `${base}/overlay/tracker?layout=minimal&w=360&h=56`,
+  };
+}
+
 export interface RunningHttpServer {
   port: number;
   host: string;
@@ -223,6 +244,12 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
 
     if (method === 'GET' && pathname === '/api/config') {
       sendJson(res, 200, options.configStore.getPublicConfig());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/urls') {
+      const host = options.configStore.getConfig().server.host;
+      sendJson(res, 200, buildOverlayUrls(host, activePort));
       return;
     }
 

@@ -51,9 +51,13 @@ const els = {
   healthPill: document.getElementById('health-pill'),
   capsList: document.getElementById('capabilities-list'),
   btnCopy: document.getElementById('btn-copy-url'),
+  btnCopyNoHandcam: document.getElementById('btn-copy-no-handcam'),
+  btnCopyHandcam: document.getElementById('btn-copy-handcam'),
   btnRefresh: document.getElementById('btn-refresh'),
   btnReset: document.getElementById('btn-reset-session'),
 };
+
+let serverUrls = null;
 
 function buildOverlayUrl() {
   const layout = els.layout.value;
@@ -152,11 +156,15 @@ async function apiPost(endpoint, payload = {}) {
 }
 
 async function loadInitialData() {
-  const [cfg, health, caps] = await Promise.all([
+  const [cfg, health, caps, urls] = await Promise.all([
     fetch('/api/config').then((r) => r.json()),
     fetch('/api/health').then((r) => r.json()),
     fetch('/api/capabilities').then((r) => r.json()),
+    fetch('/api/urls')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
   ]);
+  serverUrls = urls;
 
   els.username.value = cfg.osu.username || '';
   els.mode.value = cfg.osu.mode || 'osu';
@@ -262,16 +270,39 @@ els.form.addEventListener('submit', async (ev) => {
   }
 });
 
-els.btnCopy.addEventListener('click', async () => {
+async function copyTextWithFeedback(button, value, idleLabel) {
   try {
-    await navigator.clipboard.writeText(els.streamlabsUrl.value);
-    els.btnCopy.textContent = 'Copied!';
+    await navigator.clipboard.writeText(value);
+    button.textContent = 'Copied!';
     setTimeout(() => {
-      els.btnCopy.textContent = 'Copy Streamlabs URL';
+      button.textContent = idleLabel;
     }, 1400);
   } catch {
+    els.streamlabsUrl.value = value;
     els.streamlabsUrl.select();
   }
+}
+
+els.btnCopy.addEventListener('click', () => {
+  void copyTextWithFeedback(els.btnCopy, els.streamlabsUrl.value, 'Copy Streamlabs URL');
+});
+
+els.btnCopyNoHandcam.addEventListener('click', () => {
+  const fallback = `${window.location.origin}/overlay/tracker?layout=slot&w=462&h=540`;
+  void copyTextWithFeedback(
+    els.btnCopyNoHandcam,
+    serverUrls?.noHandcam || fallback,
+    'Copy No-handcam URL (462×540)',
+  );
+});
+
+els.btnCopyHandcam.addEventListener('click', () => {
+  const fallback = `${window.location.origin}/overlay/tracker?layout=slot-compact&w=462&h=256`;
+  void copyTextWithFeedback(
+    els.btnCopyHandcam,
+    serverUrls?.handcam || fallback,
+    'Copy Handcam URL (462×256)',
+  );
 });
 
 els.btnRefresh.addEventListener('click', async () => {
