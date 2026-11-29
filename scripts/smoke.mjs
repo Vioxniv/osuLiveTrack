@@ -134,6 +134,8 @@ async function runSmoke({ freshStart = false } = {}) {
       entryScript = path.join(tempRoot, 'scripts', 'start.mjs');
     } else {
       ensureDistBuilt(REPO_ROOT, { quiet: true });
+      fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(tempRoot, 'package.json'));
+      fs.cpSync(path.join(REPO_ROOT, 'web'), path.join(tempRoot, 'web'), { recursive: true });
     }
 
     fs.writeFileSync(
@@ -198,6 +200,13 @@ async function runSmoke({ freshStart = false } = {}) {
       const res = await rawHttpRequest({ host: '127.0.0.1', port, reqPath });
       assert.equal(res.status, 200, `Expected 200 on ${reqPath}, got ${res.status}`);
       assert.equal(res.body.includes(FAKE_SECRET), false, `Secret leaked in ${reqPath}`);
+      if (reqPath.startsWith('/overlay/tracker')) {
+        assert.equal(
+          res.body.includes('overlay-client.js'),
+          true,
+          `Expected real overlay assets on ${reqPath}`,
+        );
+      }
     }
 
     const urlsRes = await rawHttpRequest({ host: '127.0.0.1', port, reqPath: '/api/urls' });
@@ -243,6 +252,11 @@ async function runSmoke({ freshStart = false } = {}) {
 
     const dashRes = await rawHttpRequest({ host: '127.0.0.1', port, reqPath: '/' });
     assert.equal(dashRes.status, 200, 'Expected 200 on dashboard HTML');
+    assert.equal(
+      dashRes.body.includes('dashboard.js'),
+      true,
+      'Expected real dashboard assets on /',
+    );
     const tokenMatch = dashRes.body.match(/meta name="olt-admin-token" content="([^"]+)"/);
     const adminToken = tokenMatch?.[1] ?? '';
     assert.ok(adminToken.length > 0, 'Expected admin token meta tag in dashboard HTML');
