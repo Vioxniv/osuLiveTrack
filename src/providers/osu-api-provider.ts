@@ -166,6 +166,10 @@ export interface OsuApiProviderOptions {
   fetchImpl?: FetchLike;
   selectDebounceMs?: number;
   postSubmitDelaysMs?: [number, number];
+  requestTimeoutMs?: number;
+  maxRequestsPerMinute?: number;
+  now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export class OsuApiProvider implements DataProvider {
@@ -178,6 +182,10 @@ export class OsuApiProvider implements DataProvider {
   private readonly fetchImpl: FetchLike;
   private readonly selectDebounceMs: number;
   private readonly postSubmitDelaysMs: [number, number];
+  private readonly requestTimeoutMs: number;
+  private readonly maxRequestsPerMinute: number;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
   private ctx: ProviderContext | null = null;
   private token: OsuToken | null = null;
@@ -188,6 +196,9 @@ export class OsuApiProvider implements DataProvider {
   private beatmapCache = new LruCache<number, RawOsuBeatmap>(120);
   private attrCache = new LruCache<string, DifficultyAttributes>(120);
   private activeControllers = new Set<AbortController>();
+  private stopController = new AbortController();
+  private requestTimestamps: number[] = [];
+  private rateLimitChain: Promise<void> = Promise.resolve();
   private idleStreak = 0;
   private stopped = false;
   private hydrated = false;
@@ -202,11 +213,34 @@ export class OsuApiProvider implements DataProvider {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.selectDebounceMs = options.selectDebounceMs ?? 400;
     this.postSubmitDelaysMs = options.postSubmitDelaysMs ?? [2000, 6000];
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
+    this.maxRequestsPerMinute = options.maxRequestsPerMinute ?? 40;
+    this.now = options.now ?? (() => Date.now());
+    this.sleep =
+      options.sleep ??
+      ((ms, signal) =>
+        new Promise((resolve) => {
+          if (signal?.aborted) {
+            resolve();
+            return;
+          }
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          timer.unref?.();
+          signal?.addEventListener('abort', onAbort, { once: true });
+        }));
   }
 
   async start(ctx: ProviderContext): Promise<void> {
     this.ctx = ctx;
     this.stopped = false;
+    this.stopController = new AbortController();
     this.hydrated = false;
     this.selectionSeq = 0;
     this.idleStreak = 0;
@@ -219,6 +253,7 @@ export class OsuApiProvider implements DataProvider {
   async stop(): Promise<void> {
     this.stopped = true;
     this.selectionSeq += 1;
+    this.stopController.abort();
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
@@ -304,19 +339,50 @@ export class OsuApiProvider implements DataProvider {
     this.pollTimer.unref?.();
   }
 
+  private acquireRateLimitSlot(): Promise<void> {
+    const next = this.rateLimitChain.then(async () => {
+      while (!this.stopped) {
+        const currentMs = this.now();
+        while (
+          this.requestTimestamps[0] !== undefined &&
+          currentMs - this.requestTimestamps[0] >= 60_000
+        ) {
+          this.requestTimestamps.shift();
+        }
+        if (this.requestTimestamps.length < this.maxRequestsPerMinute) {
+          this.requestTimestamps.push(currentMs);
+          return;
+        }
+        const oldestMs = this.requestTimestamps[0] ?? currentMs;
+        const waitMs = Math.max(1, 60_000 - (currentMs - oldestMs));
+        await this.sleep(waitMs, this.stopController.signal);
+        if (this.stopped) throw new Error('Provider stopped');
+      }
+      throw new Error('Provider stopped');
+    });
+    this.rateLimitChain = next.catch(() => {});
+    return next;
+  }
+
   private async fetchWithAbort(url: string, init: RequestInit): Promise<Response> {
+    await this.acquireRateLimitSlot();
+    if (this.stopped) throw new Error('Provider stopped');
     const controller = new AbortController();
     this.activeControllers.add(controller);
+    const timeoutId = setTimeout(() => {
+      controller.abort(new Error(`osu! API request timed out after ${this.requestTimeoutMs}ms`));
+    }, this.requestTimeoutMs);
     try {
       return await this.fetchImpl(url, { ...init, signal: controller.signal });
     } finally {
+      clearTimeout(timeoutId);
       this.activeControllers.delete(controller);
     }
   }
 
   private async ensureToken(): Promise<string> {
     if (this.stopped || !this.ctx) throw new Error('Provider stopped');
-    if (this.token && Date.now() < this.token.expiresAtMs - 60_000) {
+    if (this.token && this.now() < this.token.expiresAtMs - 60_000) {
       return this.token.accessToken;
     }
 
@@ -355,7 +421,7 @@ export class OsuApiProvider implements DataProvider {
     const expiresInSec = Number(json.expires_in ?? 3600);
     this.token = {
       accessToken: json.access_token,
-      expiresAtMs: Date.now() + expiresInSec * 1000,
+      expiresAtMs: this.now() + expiresInSec * 1000,
     };
     return this.token.accessToken;
   }
@@ -383,7 +449,7 @@ export class OsuApiProvider implements DataProvider {
       const baseDelay =
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
       const jitter = Math.floor(Math.random() * 250);
-      await new Promise((r) => setTimeout(r, Math.min(10_000, baseDelay + jitter)));
+      await this.sleep(Math.min(10_000, baseDelay + jitter), this.stopController.signal);
       if (this.stopped) throw new Error('Provider stopped');
       return this.apiRequest<T>(endpointPath, init, attempt + 1);
     }

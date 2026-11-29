@@ -148,4 +148,98 @@ describe('LazerLogWatcher', () => {
     assert.deepEqual(statuses, ['watching', 'waiting']);
     watcher.stop();
   });
+
+  it('caps oversized lines (16 KB) & chunk reads (256 KB), supports CRLF & plain filenames, and recovers missing dirs', () => {
+    const dir = makeTempDir();
+    const missing = path.join(dir, 'nested-missing');
+    const screens: Array<[string, boolean]> = [];
+    const beatmapIds: number[] = [];
+    const scores: number[] = [];
+    const statuses: string[] = [];
+
+    const watcher = new LazerLogWatcher({
+      logsDir: missing,
+      pollIntervalMs: 0,
+      readFromEnd: false,
+      callbacks: {
+        onScreenState: (s, running) => screens.push([s, running]),
+        onBeatmapId: (id) => beatmapIds.push(id),
+        onBeatmapFallback: () => {},
+        onScoreSubmitted: (id) => scores.push(id),
+        onStatus: (s) => statuses.push(s),
+      },
+    });
+
+    watcher.pollNow(true);
+    assert.deepEqual(statuses, ['not-found']);
+
+    // Directory appears later with plain runtime.log / network.log
+    fs.mkdirSync(missing, { recursive: true });
+    const runtime = path.join(missing, 'runtime.log');
+    const network = path.join(missing, 'network.log');
+
+    const giantLine = `2026-11-28 23:00:00 [verbose]: ${'X'.repeat(20 * 1024)}`;
+    fs.writeFileSync(
+      runtime,
+      `${giantLine}\r\n2026-11-28 23:00:01 [verbose]: OsuScreenStack#1(depth:2) entered SoloSongSelect#5\r\n`,
+    );
+
+    // Burst > 256 KB into network.log so it spans 2 bounded polls
+    const netFiller = `2026-11-28 23:00:02 [verbose]: filler ${'Y'.repeat(120)}\r\n`;
+    const fillerCount = Math.ceil((270 * 1024) / Buffer.byteLength(netFiller, 'utf8'));
+    const burst =
+      netFiller.repeat(fillerCount) +
+      '2026-11-28 23:00:03 [verbose]: Request to https://osu.ppy.sh/api/v2/beatmaps/5512345/scores completed\r\n';
+    fs.writeFileSync(network, burst);
+
+    // Poll 1: reads first <=256 KB chunk (beatmap ID at tail not yet reached)
+    watcher.pollNow(false);
+    assert.deepEqual(screens, [['BROWSING', true]]);
+    assert.equal(beatmapIds.length, 0);
+
+    // Poll 2: drains remainder and parses tail beatmap ID
+    watcher.pollNow(false);
+    assert.deepEqual(beatmapIds, [5512345]);
+
+    const counts = watcher.getSignatureCounts();
+    assert.equal(counts.screen, 1);
+    assert.equal(counts.beatmapId, 1);
+    assert.ok(counts.unrecognized > fillerCount);
+    assert.equal(counts.unrecognized, watcher.getUnrecognizedCount());
+
+    watcher.stop();
+  });
+
+  it('preserves multi-byte UTF-8 characters split across maxChunkBytes boundaries', () => {
+    const dir = makeTempDir();
+    const runtime = path.join(dir, 'runtime.log');
+    const line =
+      '2026-11-28 23:00:00 [verbose]: Invalidating working beatmap cache for アーティスト - 曲名 (Mapper) [Insane]\n';
+    const rawBytes = Buffer.from(line, 'utf8');
+    // Split directly inside the first multi-byte UTF-8 character ('ア', 3 bytes)
+    const splitInsideUtf8 = rawBytes.indexOf(Buffer.from('ア', 'utf8')) + 1;
+    fs.writeFileSync(runtime, rawBytes);
+
+    const fallbacks: Array<{ artist: string; title: string }> = [];
+    const watcher = new LazerLogWatcher({
+      logsDir: dir,
+      pollIntervalMs: 0,
+      readFromEnd: false,
+      maxChunkBytes: splitInsideUtf8,
+      callbacks: {
+        onScreenState: () => {},
+        onBeatmapId: () => {},
+        onBeatmapFallback: (info) => fallbacks.push({ artist: info.artist, title: info.title }),
+        onScoreSubmitted: () => {},
+        onStatus: () => {},
+      },
+    });
+
+    watcher.pollNow(true);
+    watcher.pollNow(false);
+    watcher.pollNow(false);
+
+    assert.deepEqual(fallbacks, [{ artist: 'アーティスト', title: '曲名' }]);
+    watcher.stop();
+  });
 });

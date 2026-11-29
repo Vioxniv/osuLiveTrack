@@ -444,4 +444,88 @@ describe('OsuApiProvider', () => {
       await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     }
   });
+
+  it('enforces 40 req/min sliding-window cap with fake clock and requestTimeoutMs abort', async () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({ osu: { username: 'MockPlayer', mode: 'osu', clientId: '999' } }),
+    );
+    const configStore = new ConfigStore({
+      rootDir: dir,
+      env: { OSU_CLIENT_SECRET: 'test-secret-not-real' },
+    });
+    const historyStore = new HistoryStore({ filePath: path.join(dir, 'history.json') });
+    const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+
+    let nowMs = 1_000_000;
+    const sleepCalls: number[] = [];
+    let fetchCount = 0;
+
+    const provider = new OsuApiProvider({
+      historyStore,
+      getClientSecret: () => configStore.getClientSecret(),
+      now: () => nowMs,
+      sleep: async (ms) => {
+        sleepCalls.push(ms);
+        nowMs += ms;
+      },
+      requestTimeoutMs: 35,
+      fetchImpl: async (url, init) => {
+        fetchCount += 1;
+        const urlStr = String(url);
+        if (urlStr.includes('/oauth/token')) {
+          return new Response(JSON.stringify({ access_token: 'tok', expires_in: 3600 }), {
+            status: 200,
+          });
+        }
+        if (urlStr.includes('/beatmaps/7777')) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('Aborted by request timeout'));
+            });
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: Number(urlStr.match(/\/beatmaps\/(\d+)/)?.[1] ?? 1),
+            beatmapset_id: 1,
+            version: 'Insane',
+            difficulty_rating: 5,
+            bpm: 180,
+            ar: 9,
+            accuracy: 8,
+            cs: 4,
+            drain: 5,
+            total_length: 120,
+            status: 'ranked',
+            beatmapset: { id: 1, title: 'Burst Map', artist: 'Art', creator: 'Map' },
+          }),
+          { status: 200 },
+        );
+      },
+    });
+
+    try {
+      await provider.start({ getConfig: () => configStore.getPublicConfig(), stateStore });
+      const initialRequests = fetchCount; // token + user + scores + bests
+
+      // Issue enough unique beatmap + attribute lookups to cross the 40 req/min limit
+      const extraNeeded = 42 - initialRequests;
+      for (let i = 1; i <= extraNeeded; i += 1) {
+        nowMs += 10;
+        await provider.resolveBeatmap(2000 + i);
+      }
+
+      assert.ok(fetchCount > 40);
+      assert.ok(sleepCalls.length >= 1, 'Expected sliding window sleep after 40 requests in 60s');
+      assert.ok(sleepCalls[0] >= 50_000, `Expected remaining window wait, got ${sleepCalls[0]}`);
+
+      // Hanging request must abort on requestTimeoutMs and not leave beatmap resolved
+      await provider.resolveBeatmap(7777);
+      assert.notEqual(stateStore.getState().currentMap?.beatmapId, 7777);
+    } finally {
+      await provider.stop();
+    }
+  });
 });

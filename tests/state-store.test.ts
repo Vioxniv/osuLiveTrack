@@ -33,6 +33,10 @@ describe('StateStore', () => {
     assert.equal(mac.baselineLogsApi.available, true);
     assert.equal(mac.whatIfPp.available, true);
     assert.equal(mac.liveInPlay.available, false);
+    assert.equal(
+      mac.liveInPlay.reason,
+      'live in-play: unavailable on macOS (what-if shown instead)',
+    );
 
     const win = buildCapabilitiesMatrix({
       platform: 'win32',

@@ -1,11 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { ScreenState } from '../core/types.js';
 import {
   LAZER_LOG_PATTERN_VERSION,
   parseNetworkLine,
   parseRuntimeLine,
 } from './lazer-log-patterns.js';
+
+export const MAX_LINE_BYTES = 16 * 1024;
+export const MAX_CHUNK_BYTES = 256 * 1024;
+
+export interface SignatureCounts {
+  screen: number;
+  scoreSubmitted: number;
+  beatmapId: number;
+  beatmapFallback: number;
+  unrecognized: number;
+}
 
 export interface LogWatcherCallbacks {
   onScreenState(screenState: ScreenState, lazerRunning: boolean): void;
@@ -26,6 +38,8 @@ export interface LazerLogWatcherOptions {
   pollIntervalMs?: number;
   readFromEnd?: boolean;
   staleSignatureMs?: number;
+  maxLineBytes?: number;
+  maxChunkBytes?: number;
   debugLog?: (message: string) => void;
 }
 
@@ -33,15 +47,17 @@ interface TailFileState {
   filePath: string | null;
   offset: number;
   remainder: string;
+  discardingOversized: boolean;
+  decoder: StringDecoder;
 }
 
 function findLatestLogFile(dir: string, suffix: '.runtime.log' | '.network.log'): string | null {
   if (!fs.existsSync(dir)) return null;
+  const plainName = suffix.slice(1);
   const candidates = fs
     .readdirSync(dir)
-    .filter((name) => name.endsWith(suffix))
+    .filter((name) => name === plainName || name.endsWith(suffix))
     .map((name) => {
-      const prefix = Number(name.slice(0, -suffix.length));
       const fullPath = path.join(dir, name);
       let mtime = 0;
       try {
@@ -49,7 +65,9 @@ function findLatestLogFile(dir: string, suffix: '.runtime.log' | '.network.log')
       } catch {
         mtime = 0;
       }
-      return { fullPath, score: Number.isFinite(prefix) ? prefix : mtime };
+      const prefix = name === plainName ? NaN : Number(name.slice(0, -suffix.length));
+      const normalizedPrefix = Number.isFinite(prefix) && prefix < 1e11 ? prefix * 1000 : prefix;
+      return { fullPath, score: Number.isFinite(normalizedPrefix) ? normalizedPrefix : mtime };
     })
     .sort((a, b) => b.score - a.score);
 
@@ -62,12 +80,32 @@ export class LazerLogWatcher {
   private readonly pollIntervalMs: number;
   private readonly readFromEnd: boolean;
   private readonly staleSignatureMs: number;
+  private readonly maxLineBytes: number;
+  private readonly maxChunkBytes: number;
   private readonly debugLog?: (message: string) => void;
 
-  private runtimeState: TailFileState = { filePath: null, offset: 0, remainder: '' };
-  private networkState: TailFileState = { filePath: null, offset: 0, remainder: '' };
+  private runtimeState: TailFileState = {
+    filePath: null,
+    offset: 0,
+    remainder: '',
+    discardingOversized: false,
+    decoder: new StringDecoder('utf8'),
+  };
+  private networkState: TailFileState = {
+    filePath: null,
+    offset: 0,
+    remainder: '',
+    discardingOversized: false,
+    decoder: new StringDecoder('utf8'),
+  };
   private timer: ReturnType<typeof setInterval> | null = null;
-  private unrecognizedLines = 0;
+  private signatureCounts: SignatureCounts = {
+    screen: 0,
+    scoreSubmitted: 0,
+    beatmapId: 0,
+    beatmapFallback: 0,
+    unrecognized: 0,
+  };
   private lastMatchedAt = 0;
   private firstSeenBytesAt = 0;
   private currentStatus: 'watching' | 'waiting' | 'not-found' = 'waiting';
@@ -78,6 +116,8 @@ export class LazerLogWatcher {
     this.pollIntervalMs = options.pollIntervalMs ?? 500;
     this.readFromEnd = options.readFromEnd ?? true;
     this.staleSignatureMs = options.staleSignatureMs ?? 5 * 60_000;
+    this.maxLineBytes = options.maxLineBytes ?? MAX_LINE_BYTES;
+    this.maxChunkBytes = options.maxChunkBytes ?? MAX_CHUNK_BYTES;
     this.debugLog = options.debugLog;
   }
 
@@ -99,7 +139,11 @@ export class LazerLogWatcher {
   }
 
   getUnrecognizedCount(): number {
-    return this.unrecognizedLines;
+    return this.signatureCounts.unrecognized;
+  }
+
+  getSignatureCounts(): SignatureCounts {
+    return { ...this.signatureCounts };
   }
 
   pollNow(isInitial = false): void {
@@ -124,12 +168,16 @@ export class LazerLogWatcher {
       }
       this.lastMatchedAt = Date.now();
       if (event.type === 'screen') {
+        this.signatureCounts.screen += 1;
         this.callbacks.onScreenState(event.screenState, event.lazerRunning);
       } else if (event.type === 'host-stopped') {
+        this.signatureCounts.screen += 1;
         this.callbacks.onScreenState('IDLE', false);
       } else if (event.type === 'score-submitted') {
+        this.signatureCounts.scoreSubmitted += 1;
         this.callbacks.onScoreSubmitted(event.scoreId);
       } else if (event.type === 'beatmap-fallback') {
+        this.signatureCounts.beatmapFallback += 1;
         this.callbacks.onBeatmapFallback(event);
       }
     });
@@ -142,6 +190,7 @@ export class LazerLogWatcher {
       }
       this.lastMatchedAt = Date.now();
       if (event.type === 'beatmap-id') {
+        this.signatureCounts.beatmapId += 1;
         this.callbacks.onBeatmapId(event.beatmapId);
       }
     });
@@ -168,10 +217,10 @@ export class LazerLogWatcher {
   }
 
   private recordUnrecognized(): void {
-    this.unrecognizedLines += 1;
-    if (this.unrecognizedLines % 250 === 0) {
+    this.signatureCounts.unrecognized += 1;
+    if (this.signatureCounts.unrecognized % 250 === 0) {
       this.debugLog?.(
-        `Ignored ${this.unrecognizedLines} unrecognized osu!lazer log lines (${LAZER_LOG_PATTERN_VERSION}).`,
+        `Ignored ${this.signatureCounts.unrecognized} unrecognized osu!lazer log lines (${LAZER_LOG_PATTERN_VERSION}).`,
       );
     }
   }
@@ -196,6 +245,8 @@ export class LazerLogWatcher {
       const rotated = state.filePath !== null && state.filePath !== targetPath;
       state.filePath = targetPath;
       state.remainder = '';
+      state.discardingOversized = false;
+      state.decoder = new StringDecoder('utf8');
       if (isInitial && this.readFromEnd && !rotated) {
         // Tail from near end (last 32KB) on initial boot to catch current map without reading megabytes
         state.offset = Math.max(0, size - 32 * 1024);
@@ -209,18 +260,41 @@ export class LazerLogWatcher {
       this.firstSeenBytesAt = Date.now();
     }
 
-    const bytesToRead = size - state.offset;
+    const bytesToRead = Math.min(size - state.offset, this.maxChunkBytes);
     const fd = fs.openSync(targetPath, 'r');
     try {
       const buf = Buffer.alloc(bytesToRead);
       fs.readSync(fd, buf, 0, bytesToRead, state.offset);
-      state.offset = size;
+      state.offset += bytesToRead;
 
-      const text = state.remainder + buf.toString('utf8');
-      const parts = text.split(/\r?\n/);
-      state.remainder = parts.pop() ?? '';
+      const chunkText = state.decoder.write(buf);
+      const parts = chunkText.split(/\r?\n/);
+
+      if (state.discardingOversized) {
+        // Still scanning until the first newline that ends the oversized line
+        if (parts.length === 1) {
+          return;
+        }
+        parts.shift();
+        state.discardingOversized = false;
+        this.recordUnrecognized();
+      } else {
+        parts[0] = state.remainder + (parts[0] ?? '');
+      }
+
+      const trailing = parts.pop() ?? '';
+      if (Buffer.byteLength(trailing, 'utf8') > this.maxLineBytes) {
+        state.remainder = '';
+        state.discardingOversized = true;
+      } else {
+        state.remainder = trailing;
+      }
 
       for (const rawLine of parts) {
+        if (Buffer.byteLength(rawLine, 'utf8') > this.maxLineBytes) {
+          this.recordUnrecognized();
+          continue;
+        }
         const line = rawLine.trim();
         if (line.length > 0) {
           onLine(line);
