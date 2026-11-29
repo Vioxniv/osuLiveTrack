@@ -2,7 +2,7 @@
 
 # osuLiveTrack
 
-> Status: Pre-release (`v0.1.0-rc`) · Cross-platform (**macOS**, **Windows**, **Linux**)
+> Status: Release (`v0.1.0`) · Cross-platform (**macOS**, **Windows**, **Linux**)
 
 **osuLiveTrack** is an open-source Streamlabs Desktop & OBS Browser Source overlay and rolling rank tracker built primarily for **osu!lazer**.
 
