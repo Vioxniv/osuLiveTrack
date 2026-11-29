@@ -1,6 +1,8 @@
 node_modules/
 dist/
 config.json
+config.local.json
+.secrets/
 data/
 .env
 .env.*

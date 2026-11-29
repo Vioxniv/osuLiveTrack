@@ -16,8 +16,22 @@
     "url": "https://github.com/Vioxniv/osuLiveTrack/issues"
   },
   "scripts": {
-    "dev": "node -e \"console.log('osuLiveTrack scaffold: runtime implementation coming in v0.1. See docs/ARCHITECTURE.md.')\"",
-    "start": "node -e \"console.log('osuLiveTrack scaffold: runtime implementation coming in v0.1. See docs/ARCHITECTURE.md.')\"",
-    "test": "node -e \"console.log('osuLiveTrack scaffold: test suite coming in v0.1. See tests/README.md.')\""
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "leak-scan": "node scripts/leak-scan.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
