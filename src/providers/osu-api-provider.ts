@@ -372,7 +372,6 @@ export class OsuApiProvider implements DataProvider {
     const timeoutId = setTimeout(() => {
       controller.abort(new Error(`osu! API request timed out after ${this.requestTimeoutMs}ms`));
     }, this.requestTimeoutMs);
-    timeoutId.unref?.();
     try {
       return await this.fetchImpl(url, { ...init, signal: controller.signal });
     } finally {

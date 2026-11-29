@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { ScreenState } from '../core/types.js';
 import {
   LAZER_LOG_PATTERN_VERSION,
@@ -47,6 +48,7 @@ interface TailFileState {
   offset: number;
   remainder: string;
   discardingOversized: boolean;
+  decoder: StringDecoder;
 }
 
 function findLatestLogFile(dir: string, suffix: '.runtime.log' | '.network.log'): string | null {
@@ -87,12 +89,14 @@ export class LazerLogWatcher {
     offset: 0,
     remainder: '',
     discardingOversized: false,
+    decoder: new StringDecoder('utf8'),
   };
   private networkState: TailFileState = {
     filePath: null,
     offset: 0,
     remainder: '',
     discardingOversized: false,
+    decoder: new StringDecoder('utf8'),
   };
   private timer: ReturnType<typeof setInterval> | null = null;
   private signatureCounts: SignatureCounts = {
@@ -242,6 +246,7 @@ export class LazerLogWatcher {
       state.filePath = targetPath;
       state.remainder = '';
       state.discardingOversized = false;
+      state.decoder = new StringDecoder('utf8');
       if (isInitial && this.readFromEnd && !rotated) {
         // Tail from near end (last 32KB) on initial boot to catch current map without reading megabytes
         state.offset = Math.max(0, size - 32 * 1024);
@@ -262,7 +267,7 @@ export class LazerLogWatcher {
       fs.readSync(fd, buf, 0, bytesToRead, state.offset);
       state.offset += bytesToRead;
 
-      const chunkText = buf.toString('utf8');
+      const chunkText = state.decoder.write(buf);
       const parts = chunkText.split(/\r?\n/);
 
       if (state.discardingOversized) {
