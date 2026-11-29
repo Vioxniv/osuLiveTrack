@@ -2,11 +2,14 @@
   "osu": {
     "username": "YOUR_OSU_USERNAME",
     "mode": "osu",
-    "clientId": "YOUR_OAUTH_CLIENT_ID",
-    "clientSecret": "YOUR_OAUTH_CLIENT_SECRET"
+    "clientId": ""
   },
   "lazer": {
     "logsPath": "auto"
+  },
+  "tosu": {
+    "enabled": false,
+    "url": "ws://127.0.0.1:24050/websocket/v2"
   },
   "server": {
     "host": "127.0.0.1",
@@ -14,13 +17,27 @@
     "pollIntervalSeconds": 60
   },
   "overlay": {
+    "theme": "vidoxlabs",
+    "layout": "slot",
+    "w": 462,
+    "h": 540,
+    "scale": 1,
+    "accent": "#8B5CF6",
+    "accent2": "#06B6D4",
+    "radius": 16,
+    "opacity": 0.88,
+    "glass": true,
     "days": 7,
-    "theme": "dark-glass",
-    "showRankGraph": true,
-    "showNowPlaying": true,
-    "showSession": true,
-    "showLastPlay": true,
-    "showBeatmapStats": true,
-    "collapseWhenIdle": false
+    "panels": ["now-playing", "live", "session", "rank-graph"],
+    "order": ["now-playing", "live", "session", "rank-graph"],
+    "showMods": true,
+    "showHitCounts": true,
+    "showPpIfFc": true,
+    "compactWhenIdle": false,
+    "recentBestCount": 5,
+    "units": "short"
+  },
+  "session": {
+    "autoResetAfterIdleMinutes": 240
   }
 }
