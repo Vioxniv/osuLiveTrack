@@ -2,6 +2,7 @@
   "osu": {
     "username": "YOUR_OSU_USERNAME",
     "mode": "osu",
+    "autoDetectMode": true,
     "clientId": ""
   },
   "lazer": {

@@ -147,6 +147,49 @@ let reconnectTimer = null;
 let watchdogTimer = null;
 let lastDeltaValues = { rank: null, pp: null };
 let lastComboMilestone = 0;
+let modeCueTimer = null;
+let modeCue = null;
+
+const MODE_LABELS = {
+  osu: 'osu!standard',
+  taiko: 'osu!taiko',
+  fruits: 'osu!catch',
+  mania: 'osu!mania',
+};
+
+// Short forms for tight spots (the rank line must fit the 462×256 handcam slot).
+const MODE_SHORT_LABELS = { osu: 'osu!', taiko: 'taiko', fruits: 'catch', mania: 'mania' };
+
+function modeLabel(mode) {
+  return MODE_LABELS[mode] || String(mode || '');
+}
+
+function modeShortLabel(mode) {
+  return MODE_SHORT_LABELS[mode] || String(mode || '');
+}
+
+/**
+ * A ruleset switch replaces every per-mode number at once. Snap instead of tweening (a tween
+ * from the osu! rank to the mania rank would read as a fake climb), skip gain/drop flashes,
+ * and show a short cue so viewers know what changed.
+ */
+function handleModeSwitch(prevState, nextState) {
+  if (!prevState || prevState.gameMode === nextState.gameMode) return;
+  tweenMap.clear();
+  lastDeltaValues = { rank: null, pp: null };
+  lastComboMilestone = 0;
+  modeCue = modeLabel(nextState.gameMode);
+  shellEl.classList.remove('olt-mode-switch');
+  void shellEl.offsetWidth; // restart the CSS animation
+  shellEl.classList.add('olt-mode-switch');
+  // Panels are re-created on every render, so drop the class once the fade has played.
+  setTimeout(() => shellEl.classList.remove('olt-mode-switch'), 450);
+  if (modeCueTimer) clearTimeout(modeCueTimer);
+  modeCueTimer = setTimeout(() => {
+    modeCue = null;
+    renderBadges(lastState);
+  }, 2600);
+}
 
 function fmtRank(rank, units = 'short') {
   if (rank === null || rank === undefined || !Number.isFinite(rank)) return '—';
@@ -262,6 +305,10 @@ function renderBadges(state) {
     }
   }
 
+  if (modeCue) {
+    chips.unshift(`<span class="olt-pill olt-pill--info olt-mode-cue">→ ${esc(modeCue)}</span>`);
+  }
+
   badgesEl.innerHTML = chips.join('');
 }
 
@@ -312,7 +359,7 @@ function renderRankGraph(state, cfg) {
       </div>
       <div class="olt-rank-hero">
         <span id="olt-global-rank" class="olt-rank-main olt-num">#${fmtNum(state.profile.globalRank)}</span>
-        <span id="olt-profile-pp" class="olt-rank-sub olt-num">${fmtNum(state.profile.pp, 0, ' pp')} · ${esc(state.gameMode)}</span>
+        <span id="olt-profile-pp" class="olt-rank-sub olt-num">${fmtNum(state.profile.pp, 0, ' pp')}<span class="olt-rank-mode"> · ${esc(modeShortLabel(state.gameMode))}</span></span>
       </div>
       <div class="olt-bars-wrap">${barCols || '<span class="olt-kicker">Waiting for rank history</span>'}</div>
       <div class="olt-bars-axis">${axisCols}</div>
@@ -516,6 +563,7 @@ function renderMinimal(state, cfg) {
 }
 
 function renderState(state) {
+  handleModeSwitch(lastState, state);
   lastState = state;
   const cfg = applyThemeAndSizing(state.displayConfig);
   renderBadges(state);

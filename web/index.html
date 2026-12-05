@@ -16,6 +16,13 @@
         <p class="dash-sub">Cross-platform osu!lazer rank bar graph &amp; Streamlabs Browser Source</p>
       </div>
       <div class="dash-actions">
+        <div class="dash-mode-switch" role="group" aria-label="Active game mode">
+          <button type="button" class="dash-mode-btn" data-mode="osu">osu!</button>
+          <button type="button" class="dash-mode-btn" data-mode="taiko">taiko</button>
+          <button type="button" class="dash-mode-btn" data-mode="fruits">catch</button>
+          <button type="button" class="dash-mode-btn" data-mode="mania">mania</button>
+        </div>
+        <span id="mode-source" class="dash-sub dash-mode-source"></span>
         <span id="health-pill" class="dash-pill">Loading…</span>
         <button id="btn-refresh" type="button" class="dash-btn dash-btn--secondary">Refresh Now</button>
         <button id="btn-reset-session" type="button" class="dash-btn dash-btn--secondary">Reset Session</button>
@@ -32,7 +39,7 @@
               <input id="osu-username" type="text" placeholder="Your osu! username" />
             </label>
             <label>
-              <span>Game Mode</span>
+              <span>Default Game Mode</span>
               <select id="osu-mode">
                 <option value="osu">osu!standard</option>
                 <option value="taiko">osu!taiko</option>
@@ -41,6 +48,11 @@
               </select>
             </label>
           </div>
+
+          <label class="dash-check">
+            <input id="osu-auto-mode" type="checkbox" />
+            <span>Auto-switch with osu!lazer's selected ruleset (the header buttons switch it manually)</span>
+          </label>
 
           <div class="dash-row-2">
             <label>

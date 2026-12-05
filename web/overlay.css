@@ -161,6 +161,9 @@ body {
 }
 
 .olt-rank-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11.5px;
   color: var(--olt-text-secondary);
   white-space: nowrap;
@@ -533,7 +536,19 @@ body {
 }
 
 #olt-root[data-layout='slot-compact'] .olt-rank-main {
+  flex-shrink: 0;
   font-size: 20px;
+}
+
+#olt-root[data-layout='slot-compact'] .olt-rank-hero,
+#olt-root[data-layout='slot-compact'] .olt-panel--rank-graph .olt-panel-head {
+  gap: 6px;
+}
+
+/* The 462×256 handcam slot has no room for the mode on the rank line (real ranks/pp are
+   wider than the demo); the mode-switch cue still announces changes. */
+#olt-root[data-layout='slot-compact'] .olt-rank-mode {
+  display: none;
 }
 
 #olt-root[data-layout='slot-compact'] .olt-bars-wrap {
@@ -628,6 +643,22 @@ body {
   }
   .olt-rank-main {
     font-size: 21px;
+  }
+}
+
+/* Ruleset switch: brief fade-in of the new mode's numbers */
+.olt-shell.olt-mode-switch .olt-panel {
+  animation: oltModeSwitch 420ms var(--olt-ease) both;
+}
+
+@keyframes oltModeSwitch {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

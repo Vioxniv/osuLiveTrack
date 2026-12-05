@@ -58,6 +58,7 @@ describe('LazerLogWatcher', () => {
       logsDir: dir,
       pollIntervalMs: 0,
       readFromEnd: false,
+      dirScanIntervalMs: 0, // rescan every poll so the rotation below is seen immediately
       callbacks: {
         onScreenState: (s, running) => screens.push([s, running]),
         onBeatmapId: (id) => beatmapIds.push(id),
@@ -241,5 +242,44 @@ describe('LazerLogWatcher', () => {
 
     assert.deepEqual(fallbacks, [{ artist: 'アーティスト', title: '曲名' }]);
     watcher.stop();
+  });
+  it('re-lists the logs folder only every dirScanIntervalMs, tailing the active file in between', () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(
+      path.join(dir, '1000.runtime.log'),
+      '2026-11-28 23:00:00 [verbose]: 📺 OsuScreenStack#1(depth:1) entered MainMenu#2\n',
+    );
+    const screens: string[] = [];
+    const watcher = new LazerLogWatcher({
+      logsDir: dir,
+      pollIntervalMs: 0,
+      readFromEnd: false,
+      dirScanIntervalMs: 60_000,
+      callbacks: {
+        onScreenState: (s) => screens.push(s),
+        onBeatmapId: () => {},
+        onBeatmapFallback: () => {},
+        onScoreSubmitted: () => {},
+        onStatus: () => {},
+      },
+    });
+    watcher.pollNow(true);
+    // Appends to the active file are still read on every poll…
+    fs.appendFileSync(
+      path.join(dir, '1000.runtime.log'),
+      '2026-11-28 23:00:01 [verbose]: 📺 OsuScreenStack#1(depth:2) entered SoloSongSelect#3\n',
+    );
+    // …while a newer file is not picked up until the next folder scan.
+    fs.writeFileSync(
+      path.join(dir, '2000.runtime.log'),
+      '2026-11-28 23:05:00 [verbose]: 📺 OsuScreenStack#1(depth:3) entered SoloPlayer#4\n',
+    );
+    watcher.pollNow();
+    assert.deepEqual(screens, ['IDLE', 'BROWSING']);
+
+    // If the active file disappears (osu!lazer restarted and cleaned up), rescan at once.
+    fs.rmSync(path.join(dir, '1000.runtime.log'));
+    watcher.pollNow();
+    assert.deepEqual(screens, ['IDLE', 'BROWSING', 'PLAYING']);
   });
 });

@@ -2,6 +2,7 @@ import {
   type CapabilitiesMatrix,
   type CurrentMapState,
   type GameMode,
+  type GameModeSource,
   type LivePlayState,
   type OverlayDisplayConfig,
   type PlaySummary,
@@ -11,6 +12,29 @@ import {
 } from './types.js';
 
 export type StateListener = (state: TrackerState) => void;
+
+/** State that belongs to one ruleset; cached so switching back to a mode is instant. */
+type ModeSlices = Pick<
+  TrackerState,
+  'profile' | 'rankHistory' | 'session' | 'lastPlay' | 'recentBest'
+>;
+
+function createEmptySession(nowIso: string): TrackerState['session'] {
+  return {
+    startedAt: nowIso,
+    lastActivityAt: nowIso,
+    startRank: null,
+    startCountryRank: null,
+    startPp: null,
+    rankDelta: 0,
+    countryRankDelta: 0,
+    ppDelta: 0,
+    playCount: 0,
+    passes: 0,
+    fails: 0,
+    bestPlay: null,
+  };
+}
 
 export function createEmptyLivePlay(): LivePlayState {
   return {
@@ -69,13 +93,19 @@ export function buildCapabilitiesMatrix(options: {
 export class StateStore {
   private state: TrackerState;
   private readonly listeners = new Set<StateListener>();
+  private readonly modeCache = new Map<GameMode, ModeSlices>();
 
-  constructor(initialDisplayConfig: OverlayDisplayConfig, gameMode: GameMode = 'osu') {
+  constructor(
+    initialDisplayConfig: OverlayDisplayConfig,
+    gameMode: GameMode = 'osu',
+    gameModeSource: GameModeSource = 'config',
+  ) {
     const nowIso = new Date().toISOString();
     this.state = {
       schemaVersion: TRACKER_STATE_SCHEMA_VERSION,
       mode: 'demo',
       gameMode,
+      gameModeSource,
       profile: {
         userId: null,
         username: 'Player',
@@ -100,20 +130,7 @@ export class StateStore {
       live: createEmptyLivePlay(),
       lastPlay: null,
       recentBest: null,
-      session: {
-        startedAt: nowIso,
-        lastActivityAt: nowIso,
-        startRank: null,
-        startCountryRank: null,
-        startPp: null,
-        rankDelta: 0,
-        countryRankDelta: 0,
-        ppDelta: 0,
-        playCount: 0,
-        passes: 0,
-        fails: 0,
-        bestPlay: null,
-      },
+      session: createEmptySession(nowIso),
       displayConfig: structuredClone(initialDisplayConfig),
       capabilities: buildCapabilitiesMatrix({
         tosuEnabled: false,
@@ -160,6 +177,71 @@ export class StateStore {
       ...patch,
     };
     this.emit();
+  }
+
+  /**
+   * Switches the active ruleset in place. Per-mode stats (profile numbers, rank graph, session,
+   * last play, recent best) are cached under the old mode and restored for the new one, so the
+   * overlay swaps instantly; providers then refresh the new mode in the background.
+   * Returns false when the mode was already active.
+   */
+  /** Forget other modes' cached stats (e.g. the configured player changed). */
+  clearModeCache(): void {
+    this.modeCache.clear();
+  }
+
+  switchGameMode(next: GameMode, source: GameModeSource): boolean {
+    if (this.state.gameMode === next) {
+      if (this.state.gameModeSource !== source) {
+        this.state.gameModeSource = source;
+        this.emit();
+      }
+      return false;
+    }
+
+    const current = this.state;
+    this.modeCache.set(
+      current.gameMode,
+      structuredClone({
+        profile: current.profile,
+        rankHistory: current.rankHistory,
+        session: current.session,
+        lastPlay: current.lastPlay,
+        recentBest: current.recentBest,
+      }),
+    );
+
+    const cached = this.modeCache.get(next);
+    const restored: ModeSlices = cached
+      ? structuredClone(cached)
+      : {
+          // Same player, different ruleset: keep identity, drop per-mode numbers.
+          profile: {
+            ...current.profile,
+            globalRank: null,
+            countryRank: null,
+            pp: null,
+            accuracy: null,
+            playCount: null,
+          },
+          rankHistory: { ...current.rankHistory, delta: 0, bars: [] },
+          session: createEmptySession(new Date().toISOString()),
+          lastPlay: null,
+          recentBest: null,
+        };
+    restored.rankHistory.days = current.displayConfig.days;
+
+    this.state = {
+      ...current,
+      ...restored,
+      gameMode: next,
+      gameModeSource: source,
+      // What-if PP and converted star ratings are ruleset-specific; they are recomputed.
+      currentMap: current.currentMap ? { ...current.currentMap, whatIf: null, stars: null } : null,
+      live: createEmptyLivePlay(),
+    };
+    this.emit();
+    return true;
   }
 
   setDisplayConfig(displayConfig: OverlayDisplayConfig): void {

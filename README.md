@@ -2,7 +2,7 @@
 
 # osuLiveTrack
 
-> Status: Release (`v0.1.0`) · Cross-platform (**macOS**, **Windows**, **Linux**)
+> Status: Release (`v0.2.0`) · Cross-platform (**macOS**, **Windows**, **Linux**)
 
 **osuLiveTrack** is an open-source Streamlabs Desktop & OBS Browser Source overlay and rolling rank tracker built primarily for **osu!lazer**.
 
@@ -28,33 +28,80 @@ Its centerpiece is an **inverted rolling rank bar graph** (7, 14, or 30 days) so
 
 ## Quick Start
 
-Requires **Node.js 20+**:
+Requires **Node.js 20+**. Clone once:
 
 ```bash
 git clone https://github.com/Vioxniv/osuLiveTrack.git
-cd osuLiveTrack
-npm ci
-npm run setup
-npm start
 ```
 
-- **Zero-config Demo Mode:** You can skip `npm run setup` and run `npm start` right away to preview Streamlabs sizing with realistic simulated plays.
-- **Auto-build:** `npm start` checks `dist/` and builds automatically on first launch or after source updates.
-- **Open Dashboard Automatically:** `npm start -- --open` launches `http://127.0.0.1:3727/` in your browser.
+Then just **double-click the launcher** for your OS in the `osuLiveTrack` folder:
+
+| OS | Launcher | Notes |
+| --- | --- | --- |
+| macOS | `osuLiveTrack.command` | First time: right-click → **Open** if Gatekeeper asks. Finds Node from Homebrew, nvm, Volta, or fnm. |
+| Windows | `osuLiveTrack.cmd` | |
+| Linux | `osuLiveTrack.sh` | Or run it from a terminal. |
+
+The launcher installs dependencies on first run (and after updates), builds, and starts the server. Until your osu! credentials are set it opens the dashboard so you can enter them there, with no terminal wizard needed. If osuLiveTrack is **already running**, double-clicking just reports it (and opens the dashboard) instead of failing on a busy port. Keep the window open while you stream.
+
+**Never think about it again:** start osuLiveTrack automatically at login, so your Streamlabs Browser Source always has something to connect to (it idles cheaply while osu! is closed):
+
+```bash
+npm run autostart:install     # macOS LaunchAgent · Windows Startup folder · Linux systemd user service
+npm run autostart:status      # is it registered, and is the server responding?
+npm run autostart:uninstall
+```
+
+Prefer the terminal? Everything still works: `npm ci && npm start` (`npm start -- --open` opens the dashboard), `npm run setup` for the interactive wizard, and `npm link` adds a global `osulivetrack` command.
+
+- **Zero-config Demo Mode:** Without credentials you get realistic simulated plays to preview Streamlabs sizing.
 - **Read-only Self-Check:** `npm run doctor` validates Node.js, `config.json`, credential presence (never printing secrets), redacted log path detection, recognized osu!lazer log signatures, and port status.
+
+### Seamless Game Mode Switching
+
+osuLiveTrack follows the ruleset you pick in osu!lazer. Switch from osu! to mania in song select and the overlay swaps profile rank, rank graph, session, last play, recent best, and what-if PP to mania within about a second, with no restart and no config edit.
+
+- **How it knows:** osu!lazer saves the selected ruleset to `game.ini` next to its `logs/` folder; osuLiveTrack watches that file. Each submitted score is also checked against the osu! API (`ruleset_id`) as confirmation.
+- **Instant switch back:** each mode's stats are cached in memory, so returning to a mode you already played this session is immediate while fresh data loads in the background.
+- **Viewers see it:** numbers snap (no fake "rank climb" animation between modes) and a short `→ osu!mania` cue appears.
+- **Manual control:** the dashboard header has an `osu! / taiko / catch / mania` switch. Turn off **Auto-switch with osu!lazer's selected ruleset** (`osu.autoDetectMode: false`) to pin the **Default Game Mode** instead.
+- Maps that can't be converted (e.g. a mania map while in osu! mode) show `—` for what-if PP instead of wrong numbers.
+
+### What-If PP Accuracy
+
+What-if PP (full combo, no mods, at 95/98/99/100%) uses ports of osu!'s official performance formulas, checked against real scores' awarded pp:
+
+| Mode | Accuracy vs. awarded pp |
+| --- | --- |
+| osu!mania | Exact formula; from in-game accuracy within about ±2% (mania pp uses a stricter internal accuracy that can't be derived exactly from the displayed %) |
+| osu!catch | Exact |
+| osu!taiko | Within about 1–3% (the osu! API omits two attributes that only matter at low accuracy) |
+| osu!standard | Estimate (the live formula needs attributes the osu! API doesn't return) |
+
+### Diagnostics Log
+
+osuLiveTrack records its own cost so future tuning starts from data. Every minute it appends one line to `data/logs/metrics.jsonl` with CPU %, memory, event-loop lag, API requests per endpoint, cache hit rates, SSE traffic, log-watcher work, and timings. Mode switches, score submissions, and rate limits are recorded as events. Only counts and durations are logged: no usernames, ids, tokens, or paths. The file rotates at 5 MB.
+
+```bash
+npm run diag                  # summary report
+npm run diag -- --since 2h    # last 2 hours
+npm run diag -- --json        # machine-readable
+```
+
+Live totals: `GET /api/diagnostics`. Disable with `"diagnostics": { "enabled": false }` in `config.json`.
 
 ### Entering Your osu! Credentials
 
 1. Open [osu! Account Settings → OAuth](https://osu.ppy.sh/home/account/edit#oauth) and click **New OAuth Application**.
 2. Enter application name `osuLiveTrack` and a local callback URL (e.g. `http://127.0.0.1:3721/callback` or blank).
-3. Run `npm run setup` (with hidden Client Secret input saved to gitignored `config.local.json` with mode `0600`) **or** set `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` in your environment **or** enter them in the local dashboard at `http://127.0.0.1:3727/`.
+3. Enter them in the dashboard the launcher opens (`http://127.0.0.1:3727/`) **or** run `npm run setup` (hidden Client Secret input saved to gitignored `config.local.json` with mode `0600`) **or** set `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` in your environment.
 4. **Never commit `config.json`, `config.local.json`, `.secrets/`, `.env*`, or `data/`.** Secrets never appear in `/api/config`, `/api/state`, `/api/stream`, `npm run doctor`, or logs.
 
 ---
 
 ## Streamlabs Browser Source URLs
 
-Run `npm start` and copy either URL from the terminal banner, `GET /api/urls`, or the **Copy** buttons on `http://127.0.0.1:3727/`:
+Start osuLiveTrack (launcher or `npm start`) and copy either URL from the terminal banner, `GET /api/urls`, or the **Copy** buttons on `http://127.0.0.1:3727/`:
 
 | Scene Preset | URL | Width × Height | Notes |
 | --- | --- | --- | --- |

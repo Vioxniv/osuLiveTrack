@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { diagnostics } from '../core/diagnostics.js';
 import type { ScreenState } from '../core/types.js';
 import {
   LAZER_LOG_PATTERN_VERSION,
@@ -41,6 +42,8 @@ export interface LazerLogWatcherOptions {
   maxLineBytes?: number;
   maxChunkBytes?: number;
   debugLog?: (message: string) => void;
+  /** How often to re-list the logs folder for rotated files (default 5s). Between scans only the active files are stat'ed. */
+  dirScanIntervalMs?: number;
 }
 
 interface TailFileState {
@@ -51,11 +54,13 @@ interface TailFileState {
   decoder: StringDecoder;
 }
 
-function findLatestLogFile(dir: string, suffix: '.runtime.log' | '.network.log'): string | null {
-  if (!fs.existsSync(dir)) return null;
+function findLatestLogFile(
+  dir: string,
+  suffix: '.runtime.log' | '.network.log',
+  names: string[],
+): string | null {
   const plainName = suffix.slice(1);
-  const candidates = fs
-    .readdirSync(dir)
+  const candidates = names
     .filter((name) => name === plainName || name.endsWith(suffix))
     .map((name) => {
       const fullPath = path.join(dir, name);
@@ -109,6 +114,10 @@ export class LazerLogWatcher {
   private lastMatchedAt = 0;
   private firstSeenBytesAt = 0;
   private currentStatus: 'watching' | 'waiting' | 'not-found' = 'waiting';
+  private readonly dirScanIntervalMs: number;
+  private lastDirScanAt = 0;
+  private latestRuntime: string | null = null;
+  private latestNetwork: string | null = null;
 
   constructor(options: LazerLogWatcherOptions) {
     this.logsDir = options.logsDir;
@@ -119,6 +128,26 @@ export class LazerLogWatcher {
     this.maxLineBytes = options.maxLineBytes ?? MAX_LINE_BYTES;
     this.maxChunkBytes = options.maxChunkBytes ?? MAX_CHUNK_BYTES;
     this.debugLog = options.debugLog;
+    this.dirScanIntervalMs = options.dirScanIntervalMs ?? 5000;
+  }
+
+  /** Re-list the folder only periodically, or when an active file vanished (osu!lazer restarted). */
+  private refreshLatestFiles(force: boolean): void {
+    const now = Date.now();
+    const activeMissing =
+      (this.latestRuntime !== null && !fs.existsSync(this.latestRuntime)) ||
+      (this.latestNetwork !== null && !fs.existsSync(this.latestNetwork));
+    if (!force && !activeMissing && now - this.lastDirScanAt < this.dirScanIntervalMs) return;
+    this.lastDirScanAt = now;
+    diagnostics.count('logwatch.dirScans');
+    let names: string[];
+    try {
+      names = fs.readdirSync(this.logsDir);
+    } catch {
+      names = [];
+    }
+    this.latestRuntime = findLatestLogFile(this.logsDir, '.runtime.log', names);
+    this.latestNetwork = findLatestLogFile(this.logsDir, '.network.log', names);
   }
 
   start(): void {
@@ -147,13 +176,25 @@ export class LazerLogWatcher {
   }
 
   pollNow(isInitial = false): void {
+    const startedAt = performance.now();
+    try {
+      this.pollInner(isInitial);
+    } finally {
+      diagnostics.timing('logwatch.pollMs', performance.now() - startedAt);
+    }
+  }
+
+  private pollInner(isInitial: boolean): void {
     if (!fs.existsSync(this.logsDir)) {
+      this.latestRuntime = null;
+      this.latestNetwork = null;
       this.setStatus('not-found');
       return;
     }
 
-    const latestRuntime = findLatestLogFile(this.logsDir, '.runtime.log');
-    const latestNetwork = findLatestLogFile(this.logsDir, '.network.log');
+    this.refreshLatestFiles(isInitial || this.dirScanIntervalMs <= 0);
+    const latestRuntime = this.latestRuntime;
+    const latestNetwork = this.latestNetwork;
 
     if (!latestRuntime && !latestNetwork) {
       this.setStatus('waiting');
@@ -266,6 +307,7 @@ export class LazerLogWatcher {
       const buf = Buffer.alloc(bytesToRead);
       fs.readSync(fd, buf, 0, bytesToRead, state.offset);
       state.offset += bytesToRead;
+      diagnostics.count('logwatch.bytesRead', bytesToRead);
 
       const chunkText = state.decoder.write(buf);
       const parts = chunkText.split(/\r?\n/);
@@ -297,6 +339,7 @@ export class LazerLogWatcher {
         }
         const line = rawLine.trim();
         if (line.length > 0) {
+          diagnostics.count('logwatch.lines');
           onLine(line);
         }
       }

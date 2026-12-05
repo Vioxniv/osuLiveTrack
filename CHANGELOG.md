@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- **Seamless game mode switching:** the active ruleset follows osu!lazer's selection (`game.ini` watcher, `src/providers/ruleset-watcher.ts`), confirmed per submitted score via `GET /scores/{id}` `ruleset_id`. It switches live without restarting providers, with per-mode stat caching for instant switch-back. Overlay numbers snap on a switch and show a `→ <mode>` cue.
+- `osu.autoDetectMode` config (default `true`), `TrackerState.gameModeSource` (`config` / `lazer` / `score` / `manual`), `POST /api/mode`, `gameMode` in `/api/health`, and a dashboard header mode switch that updates live over SSE.
+- **One-click start:** double-click launchers `osuLiveTrack.command` (macOS), `osuLiveTrack.cmd` (Windows), `osuLiveTrack.sh` (Linux) via `scripts/launch.mjs`. It auto-installs dependencies, builds, and opens the dashboard until credentials are set. Also exposed as the `osulivetrack` bin and `npm run launch`.
+- **Single instance:** `npm start` / launchers detect an already-running osuLiveTrack and reuse it, and report clearly when another program holds the port.
+- **Diagnostics log:** `data/logs/metrics.jsonl` (per-minute CPU, memory, event-loop lag, API requests per endpoint, cache hits, SSE bytes, log-watcher work, timings, plus mode-switch / score / rate-limit events; privacy-safe, 5 MB rotation), `npm run diag` report, and `GET /api/diagnostics`. Config: `diagnostics.enabled`, `diagnostics.intervalSeconds`.
+- **Start at login:** `npm run autostart:install | uninstall | status` (macOS LaunchAgent, Windows Startup folder, Linux systemd user service with XDG autostart fallback); logs go to `data/logs/osulivetrack.log`.
+
+### Fixed
+
+- **What-if PP was far off outside osu!standard** (mania ~4–5× too high, taiko up to 8×, catch up to 25×). mania, catch, and taiko now use ports of osu!'s official performance calculators, validated against real scores (mania/catch exact, taiko within ~1–3%). Converts without ruleset attributes show `—` instead of native-mode numbers.
+- In-flight API results for a previous mode can no longer overwrite the new mode's state, and plays from a newly entered mode are hydrated per mode.
+- What-if PP is no longer computed for maps that can't be converted to the active ruleset (shown as `—`).
+- The current map no longer flickers back to log-only text in mania: the osu! API prefixes difficulty names with the key count (`[4K] Hard`) while osu!lazer's log does not, and already-resolved maps are now re-resolved instantly from cache.
+- Leaving the results screen no longer briefly reports `PLAYING` (osu!lazer unwinds its screen stack through the finished player).
+- A mode switch no longer brings back the last ranked map after a local/unranked map was selected, and a slow score-ruleset lookup can no longer undo a newer ruleset switch.
+- mania difficulties that differ only by key count (`[4K] Hard` / `[7K] Hard`) are never confused through their shared log name.
+- Converted maps without ruleset attributes show `★ —` instead of the native mode's star rating.
+- Changing the configured player clears the other modes' cached stats.
+- Diagnostics keep recording after repeated log rotations on Windows; Linux autostart units escape `%` in paths.
+
+### Changed
+
+- The log watcher re-lists the osu!lazer logs folder every 5 s (or immediately when the active file disappears) instead of on every 500 ms poll; between scans it only reads the two active files.
+- SSE state frames are not serialized when no overlay is connected.
+- osu! API `User-Agent` reports the real package version.
+- Map, artist and difficulty names from the osu! API and lazer logs are HTML-entity-decoded before display (defensive; the overlay escapes text itself).
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

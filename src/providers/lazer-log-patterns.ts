@@ -1,9 +1,10 @@
+import { decodeHtmlEntities } from '../core/text.js';
 import type { ScreenState } from '../core/types.js';
 
 export const LAZER_LOG_PATTERN_VERSION = '2026.1';
 
 export const SCREEN_EVENT_RE =
-  /OsuScreenStack#\d+\([^)]*\)\s+(?:entered|resume to|suspended\s+[^\s]+\s+\(waiting on)\s+(SoloPlayer|MultiplayerPlayer|PlaylistPlayer|SoloResultsScreen|SoloSongSelect|MainMenu)#/;
+  /OsuScreenStack#\d+\([^)]*\)\s+(entered|resume to|suspended\s+[^\s]+\s+\(waiting on)\s+(SoloPlayer|MultiplayerPlayer|PlaylistPlayer|SoloResultsScreen|SoloSongSelect|MainMenu)#/;
 
 export const HOST_STATE_RE = /Host execution state changed to (Stopped|Stopping|Running)/;
 
@@ -35,9 +36,12 @@ export type NetworkLogEvent =
 
 export function parseRuntimeLine(line: string): RuntimeLogEvent | null {
   const screenMatch = SCREEN_EVENT_RE.exec(line);
-  if (screenMatch?.[1]) {
-    const screen = screenMatch[1];
+  if (screenMatch?.[2]) {
+    const screen = screenMatch[2];
     if (screen === 'SoloPlayer' || screen === 'MultiplayerPlayer' || screen === 'PlaylistPlayer') {
+      // Leaving results unwinds the stack through the finished Player ("resume to SoloPlayer"
+      // then "resume to SoloSongSelect"); only entering a Player means a play started.
+      if (screenMatch[1] === 'resume to') return null;
       return { type: 'screen', screenState: 'PLAYING', lazerRunning: true };
     }
     if (screen === 'SoloResultsScreen') {
@@ -68,10 +72,10 @@ export function parseRuntimeLine(line: string): RuntimeLogEvent | null {
   if (mapMatch?.[1] && mapMatch[2] && mapMatch[3] && mapMatch[4]) {
     return {
       type: 'beatmap-fallback',
-      artist: mapMatch[1].trim(),
-      title: mapMatch[2].trim(),
-      mapper: mapMatch[3].trim(),
-      difficulty: mapMatch[4].trim(),
+      artist: decodeHtmlEntities(mapMatch[1].trim()),
+      title: decodeHtmlEntities(mapMatch[2].trim()),
+      mapper: decodeHtmlEntities(mapMatch[3].trim()),
+      difficulty: decodeHtmlEntities(mapMatch[4].trim()),
     };
   }
 

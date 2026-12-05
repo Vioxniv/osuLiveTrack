@@ -26,7 +26,7 @@ npm start
 ```
 
 - `npm run setup` prompts interactively with **hidden Client Secret input** and stores only non-secret config in gitignored `config.json`, while writing your Client Secret to gitignored `config.local.json` (`0600`) — or prints `OSU_CLIENT_SECRET` env export commands if you prefer shell env vars.
-- Prefer browser UI setup? Run `npm start -- --open` and configure everything on `http://127.0.0.1:3727/`.
+- Prefer browser UI setup? Double-click `osuLiveTrack.command` / `.cmd` / `.sh`: it opens `http://127.0.0.1:3727/` until credentials are saved (or run `npm start -- --open`).
 - Want a quick sanity check first? Run `npm run doctor` (read-only; redacts home paths and secrets).
 
 ### Default osu!lazer Logs Locations (`logsPath: "auto"`)
@@ -70,7 +70,7 @@ Run through these 13 checks before going live:
 - [ ] **Shutdown source when not visible** is unchecked in Streamlabs Browser Source properties.
 - [ ] The unconfigured `Demo data — run setup to go live` chip is gone (confirming live credentials are active).
 - [ ] Selecting a beatmap in osu!lazer updates **Now Playing** and **What-If PP** within ~1 second in the preview.
-- [ ] You keep the terminal running `npm start` open alongside osu!lazer for the duration of your stream.
+- [ ] osuLiveTrack is running for the whole stream: launcher window left open, or `npm run autostart:install` once so it starts at login.
 
 ---
 

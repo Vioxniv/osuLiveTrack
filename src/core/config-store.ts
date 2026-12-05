@@ -65,9 +65,10 @@ export const appConfigSchema = z.object({
     .object({
       username: z.string().trim().default(''),
       mode: z.enum(['osu', 'taiko', 'fruits', 'mania']).default('osu'),
+      autoDetectMode: z.boolean().default(true),
       clientId: z.string().trim().default(''),
     })
-    .default({ username: '', mode: 'osu', clientId: '' }),
+    .default({ username: '', mode: 'osu', autoDetectMode: true, clientId: '' }),
   lazer: z
     .object({
       logsPath: z.string().trim().min(1).default('auto'),
@@ -104,6 +105,13 @@ export const appConfigSchema = z.object({
       autoResetAfterIdleMinutes: z.number().int().min(0).max(10080).default(240),
     })
     .default({ autoResetAfterIdleMinutes: 240 }),
+  diagnostics: z
+    .object({
+      /** Append performance metrics to data/logs/metrics.jsonl (no secrets or usernames). */
+      enabled: z.boolean().default(true),
+      intervalSeconds: z.number().int().min(10).max(3600).default(60),
+    })
+    .default({ enabled: true, intervalSeconds: 60 }),
 });
 
 export function getDefaultConfig(): AppConfig {
@@ -270,6 +278,11 @@ export class ConfigStore {
         this.config.osu.clientId.trim() &&
         this.clientSecret?.trim(),
     );
+  }
+
+  /** osu!lazer data directory (holds game.ini); the parent of the logs folder, which also covers custom storage locations. */
+  resolveLazerDataDir(): string {
+    return path.dirname(path.resolve(this.resolveLogsPath()));
   }
 
   resolveLogsPath(): string {

@@ -14,6 +14,13 @@ export const SLOT_DEFAULTS = {
 } as const;
 
 export type GameMode = 'osu' | 'taiko' | 'fruits' | 'mania';
+export const GAME_MODES: readonly GameMode[] = ['osu', 'taiko', 'fruits', 'mania'] as const;
+/** Where the active game mode came from: saved config, osu!lazer's selected ruleset, a submitted score, or a manual dashboard switch. */
+export type GameModeSource = 'config' | 'lazer' | 'score' | 'manual';
+
+export function isGameMode(value: unknown): value is GameMode {
+  return typeof value === 'string' && (GAME_MODES as readonly string[]).includes(value);
+}
 export type ScreenState = 'IDLE' | 'BROWSING' | 'PLAYING' | 'RESULTS';
 export type ThemePreset = 'vidoxlabs' | 'dark-glass' | 'osu-pink' | 'minimal-transparent';
 export type OverlayLayout = 'slot' | 'slot-compact' | 'wide' | 'compact' | 'minimal';
@@ -172,6 +179,7 @@ export interface TrackerState {
   schemaVersion: number;
   mode: 'live' | 'demo';
   gameMode: GameMode;
+  gameModeSource: GameModeSource;
   profile: {
     userId: number | null;
     username: string;
@@ -213,6 +221,7 @@ export interface AppConfig {
   osu: {
     username: string;
     mode: GameMode;
+    autoDetectMode: boolean;
     clientId: string;
   };
   lazer: {
@@ -230,6 +239,10 @@ export interface AppConfig {
   overlay: OverlayDisplayConfig;
   session: {
     autoResetAfterIdleMinutes: number;
+  };
+  diagnostics: {
+    enabled: boolean;
+    intervalSeconds: number;
   };
 }
 
