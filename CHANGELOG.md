@@ -22,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-flight API results for a previous mode can no longer overwrite the new mode's state, and plays from a newly entered mode are hydrated per mode.
 - What-if PP is no longer computed for maps that can't be converted to the active ruleset (shown as `—`).
 - The current map no longer flickers back to log-only text in mania: the osu! API prefixes difficulty names with the key count (`[4K] Hard`) while osu!lazer's log does not, and already-resolved maps are now re-resolved instantly from cache.
-- Map and difficulty names containing `&` no longer show as `&amp;` on the overlay (HTML entities from the API or logs are decoded).
 - Leaving the results screen no longer briefly reports `PLAYING` (osu!lazer unwinds its screen stack through the finished player).
 
 ### Changed
@@ -30,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The log watcher re-lists the osu!lazer logs folder every 5 s (or immediately when the active file disappears) instead of on every 500 ms poll; between scans it only reads the two active files.
 - SSE state frames are not serialized when no overlay is connected.
 - osu! API `User-Agent` reports the real package version.
+- Map, artist and difficulty names from the osu! API and lazer logs are HTML-entity-decoded before display (defensive; the overlay escapes text itself).
 
 ## [0.1.0] - 2026-11-28
 
