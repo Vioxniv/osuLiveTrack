@@ -141,7 +141,8 @@ describe('StateStore.switchGameMode', () => {
     assert.equal(state.profile.globalRank, null, 'per-mode rank is cleared for an unseen mode');
     assert.deepEqual(state.rankHistory.bars, []);
     assert.equal(state.currentMap?.whatIf, null, 'what-if PP is recomputed per ruleset');
-    assert.equal(state.currentMap?.stars, 4.1);
+    // ruleset-specific: unknown until the map is re-resolved for the new mode
+    assert.equal(state.currentMap?.stars, null);
 
     store.replaceState((prev) => ({ ...prev, profile: { ...prev.profile, globalRank: 9000 } }));
     assert.equal(store.switchGameMode('osu', 'manual'), true);
@@ -162,6 +163,7 @@ describe('OsuApiProvider mode switching', () => {
     getMode: () => GameMode;
     onRulesetDetected?: (mode: GameMode) => void;
     delayUserMs?: number;
+    delayScoreMs?: number;
   }) {
     const dir = makeTempDir();
     const configStore = new ConfigStore({
@@ -196,11 +198,13 @@ describe('OsuApiProvider mode switching', () => {
           statistics: { global_rank: rankByMode[mode], pp: 1000 },
         });
       }
-      if (pathPart === '/beatmaps/600') {
+      const mapMatch = /^\/beatmaps\/(600|601)$/.exec(pathPart);
+      if (mapMatch) {
+        const id = Number(mapMatch[1]);
         return jsonResponse({
-          id: 600,
+          id,
           beatmapset_id: 60,
-          version: '[4K] Hard',
+          version: id === 600 ? '[4K] Hard' : '[7K] Hard',
           mode: 'mania',
           beatmapset: { id: 60, title: 'Song', artist: 'Artist', creator: 'Mapper' },
           difficulty_rating: 3.1,
@@ -213,10 +217,11 @@ describe('OsuApiProvider mode switching', () => {
           status: 'ranked',
         });
       }
-      if (pathPart === '/beatmaps/600/attributes') {
+      if (pathPart === '/beatmaps/600/attributes' || pathPart === '/beatmaps/601/attributes') {
         return jsonResponse({ attributes: { star_rating: 3.1, max_combo: 900 } });
       }
       if (pathPart.startsWith('/scores/')) {
+        if (options.delayScoreMs) await new Promise((r) => setTimeout(r, options.delayScoreMs));
         return jsonResponse({ id: 5, ruleset_id: 1 });
       }
       return jsonResponse([]);
@@ -277,6 +282,7 @@ describe('OsuApiProvider mode switching', () => {
     let map = stateStore.getState().currentMap;
     assert.equal(map?.title !== undefined, true);
     assert.equal(map?.whatIf, null, 'mania map in osu! mode has no what-if');
+    assert.equal(map?.stars, null, 'nor a star rating for the wrong ruleset');
     assert.equal(requested.includes('/beatmaps/600/attributes'), false);
 
     mode = 'mania';
@@ -325,6 +331,48 @@ describe('OsuApiProvider mode switching', () => {
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(requested.includes('/scores/5'));
     assert.deepEqual(detected, ['taiko']);
+    await provider.stop();
+  });
+
+  it("ignores a score's ruleset when the player switched rulesets after submitting", async () => {
+    const detected: GameMode[] = [];
+    const { provider, ctx } = makeProvider({
+      getMode: () => 'osu',
+      onRulesetDetected: (m) => detected.push(m),
+      delayScoreMs: 30,
+    });
+    await provider.start(ctx);
+    provider.onScoreSubmitted(5); // taiko score lookup in flight…
+    provider.onGameModeChanged(); // …when game.ini switches the ruleset
+    await new Promise((r) => setTimeout(r, 80));
+    assert.deepEqual(detected, [], 'the newer game.ini switch wins');
+    await provider.stop();
+  });
+
+  it('does not bring back the last API map on a mode switch after a local map was selected', async () => {
+    let mode: GameMode = 'mania';
+    const { provider, ctx, stateStore } = makeProvider({ getMode: () => mode });
+    await provider.start(ctx);
+    provider.onBeatmapSelected(600);
+    provider.cancelPendingBeatmap(); // log fallback for a local map replaced the selection
+    stateStore.setCurrentMap(null);
+    mode = 'osu';
+    stateStore.switchGameMode('osu', 'lazer');
+    provider.onGameModeChanged();
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(stateStore.getState().currentMap, null);
+    await provider.stop();
+  });
+
+  it('does not guess between key modes that share a difficulty name', async () => {
+    const { provider, ctx } = makeProvider({ getMode: () => 'mania' });
+    await provider.start(ctx);
+    const logName = { artist: 'Artist', title: 'Song', difficulty: 'Hard' };
+    await provider.resolveBeatmap(600); // [4K] Hard
+    assert.equal(provider.isAmbiguousLogName(logName), false);
+    await provider.resolveBeatmap(601); // [7K] Hard: same log name
+    assert.equal(provider.isAmbiguousLogName(logName), true);
+    assert.equal(provider.tryResolveFromLogName(logName), false, 'waits for the real beatmap id');
     await provider.stop();
   });
 });

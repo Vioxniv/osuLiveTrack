@@ -13,6 +13,10 @@ describe('decodeHtmlEntities', () => {
     assert.equal(decodeHtmlEntities('A &lt;3 B &quot;x&quot; &#39;y&#x27;'), 'A <3 B "x" \'y\'');
   });
 
+  it('decodes double-escaped text', () => {
+    assert.equal(decodeHtmlEntities('A &amp;amp; B'), 'A & B');
+  });
+
   it('leaves plain text and unknown entities untouched', () => {
     assert.equal(decodeHtmlEntities('Tom & Jerry'), 'Tom & Jerry');
     assert.equal(decodeHtmlEntities('&bogus; &#0;'), '&bogus; &#0;');

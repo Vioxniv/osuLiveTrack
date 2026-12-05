@@ -220,10 +220,13 @@ export class Diagnostics {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
       try {
         if (fs.statSync(this.filePath).size > this.maxFileBytes) {
-          fs.renameSync(this.filePath, this.filePath.replace(/\.jsonl$/, '.1.jsonl'));
+          const rotated = this.filePath.replace(/\.jsonl$/, '.1.jsonl');
+          // Windows can't rename onto an existing file: drop the old rotation first.
+          fs.rmSync(rotated, { force: true });
+          fs.renameSync(this.filePath, rotated);
         }
       } catch {
-        // file does not exist yet
+        // file does not exist yet, or rotation failed: keep appending to the current file
       }
       fs.appendFileSync(this.filePath, `${JSON.stringify(record)}\n`, 'utf8');
     } catch {

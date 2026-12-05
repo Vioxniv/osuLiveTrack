@@ -13,7 +13,17 @@ const NAMED_ENTITIES: Record<string, string> = {
  * escapes text itself, so leaving them in would show a literal "&amp;" on stream.
  */
 export function decodeHtmlEntities(text: string): string {
-  if (!text.includes('&')) return text;
+  // Repeat for double-escaped input (`&amp;amp;`), bounded so hostile input can't loop.
+  let out = text;
+  for (let i = 0; i < 3 && out.includes('&'); i += 1) {
+    const next = decodeOnce(out);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function decodeOnce(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, body: string) => {
     if (body[0] === '#') {
       const code =

@@ -185,6 +185,11 @@ export class StateStore {
    * overlay swaps instantly; providers then refresh the new mode in the background.
    * Returns false when the mode was already active.
    */
+  /** Forget other modes' cached stats (e.g. the configured player changed). */
+  clearModeCache(): void {
+    this.modeCache.clear();
+  }
+
   switchGameMode(next: GameMode, source: GameModeSource): boolean {
     if (this.state.gameMode === next) {
       if (this.state.gameModeSource !== source) {
@@ -232,9 +237,7 @@ export class StateStore {
       gameMode: next,
       gameModeSource: source,
       // What-if PP and converted star ratings are ruleset-specific; they are recomputed.
-      currentMap: current.currentMap
-        ? { ...current.currentMap, whatIf: null, stars: current.currentMap.baseStars }
-        : null,
+      currentMap: current.currentMap ? { ...current.currentMap, whatIf: null, stars: null } : null,
       live: createEmptyLivePlay(),
     };
     this.emit();

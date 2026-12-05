@@ -171,8 +171,13 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
           },
           onBeatmapFallback: (info) => {
             const current = stateStore.getState().currentMap;
+            // Several difficulties share this log name (e.g. `[4K] Hard` / `[7K] Hard`): it can't
+            // tell them apart, so show the log text and let the beatmap id from the network log
+            // (pending or arriving) resolve the real map.
+            const ambiguous = apiProvider?.isAmbiguousLogName(info) ?? false;
             // Already showing this map with full data: nothing to do (no flicker).
             if (
+              !ambiguous &&
               current &&
               current.source === 'api' &&
               beatmapIdentityKey(current.artist, current.title, current.difficulty) ===
@@ -181,8 +186,8 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
               return;
             }
             // Seen before this run: show cached API data immediately.
-            if (apiProvider?.tryResolveFromLogName(info)) return;
-            apiProvider?.cancelPendingBeatmap();
+            if (!ambiguous && apiProvider?.tryResolveFromLogName(info)) return;
+            if (!ambiguous) apiProvider?.cancelPendingBeatmap();
             stateStore.setCurrentMap({
               beatmapId: null,
               beatmapSetId: null,
@@ -229,6 +234,7 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
   await startProviders();
 
   const version = readPackageVersion(rootDir);
+  let lastUsername = configStore.getConfig().osu.username;
   const server = await startHttpServer({
     configStore,
     historyStore,
@@ -240,6 +246,12 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
       else if (demoProvider) await demoProvider.refresh();
     },
     onConfigUpdated: async () => {
+      // Another player: cached stats for other modes belong to the previous account.
+      const username = configStore.getConfig().osu.username;
+      if (username !== lastUsername) {
+        lastUsername = username;
+        stateStore.clearModeCache();
+      }
       startRulesetWatcher();
       await startProviders();
       reconcileGameMode();

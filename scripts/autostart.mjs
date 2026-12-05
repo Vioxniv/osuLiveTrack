@@ -64,6 +64,15 @@ export function buildLaunchAgentPlist({ nodePath, rootDir, logPath }) {
 `;
 }
 
+/**
+ * systemd unit values: `%` starts a specifier everywhere (escape as `%%`). Path settings take the
+ * rest of the line, so spaces are fine there; ExecStart words are quoted, so `\` and `"` inside
+ * them are backslash-escaped.
+ */
+const systemdValue = (value) => String(value).replace(/%/g, '%%');
+const systemdExecWord = (value) =>
+  `"${systemdValue(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
 export function buildSystemdUnit({ nodePath, rootDir, logPath }) {
   const startScript = path.posix.join(rootDir, 'scripts', 'start.mjs');
   return `[Unit]
@@ -72,12 +81,12 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=${rootDir}
-ExecStart="${nodePath}" "${startScript}"
+WorkingDirectory=${systemdValue(rootDir)}
+ExecStart=${systemdExecWord(nodePath)} ${systemdExecWord(startScript)}
 Restart=on-failure
 RestartSec=10
-StandardOutput=append:${logPath}
-StandardError=append:${logPath}
+StandardOutput=append:${systemdValue(logPath)}
+StandardError=append:${systemdValue(logPath)}
 
 [Install]
 WantedBy=default.target

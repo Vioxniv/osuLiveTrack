@@ -161,6 +161,21 @@ describe('autostart', () => {
     assert.ok(unit.includes(`ExecStart="${opts.nodePath}" "${opts.rootDir}/scripts/start.mjs"`));
     assert.ok(unit.includes('Restart=on-failure'));
 
+    const tricky = buildSystemdUnit({
+      nodePath: '/usr/bin/node',
+      rootDir: '/srv/My Stream 100%/osuLiveTrack',
+      logPath: '/srv/My Stream 100%/osuLiveTrack/data/logs/autostart.log',
+    });
+    assert.ok(tricky.includes('WorkingDirectory=/srv/My Stream 100%%/osuLiveTrack\n'));
+    assert.ok(
+      tricky.includes(
+        'ExecStart="/usr/bin/node" "/srv/My Stream 100%%/osuLiveTrack/scripts/start.mjs"',
+      ),
+    );
+    assert.ok(
+      tricky.includes('StandardOutput=append:/srv/My Stream 100%%/osuLiveTrack/data/logs/'),
+    );
+
     const vbs = buildWindowsStartupVbs({
       nodePath: 'C:\\Program Files\\nodejs\\node.exe',
       rootDir: 'D:\\Stream\\osuLiveTrack',

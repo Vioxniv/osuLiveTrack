@@ -27,6 +27,19 @@ describe('Diagnostics', () => {
     assert.equal(normalizeEndpoint('/scores/99'), '/scores/:id');
   });
 
+  it('keeps recording across repeated rotations (existing .1 file is replaced)', () => {
+    const dir = makeTempDir();
+    const file = path.join(dir, 'logs', 'metrics.jsonl');
+    const d = new Diagnostics();
+    d.start({ filePath: file, intervalSeconds: 3600, maxFileBytes: 1024 });
+    for (let i = 0; i < 200; i += 1) d.event('filler', { i, pad: 'x'.repeat(40) });
+    d.event('last-one');
+    const current = fs.readFileSync(file, 'utf8');
+    assert.ok(current.includes('"last-one"'), 'newest event still appended after rotations');
+    assert.ok(fs.statSync(file).size <= 1024 + 200, 'current file stays bounded');
+    d.stop();
+  });
+
   it('writes interval snapshots and events as JSONL, resets interval counters, and rotates', () => {
     const dir = makeTempDir();
     const file = path.join(dir, 'logs', 'metrics.jsonl');

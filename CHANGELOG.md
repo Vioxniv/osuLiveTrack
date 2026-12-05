@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What-if PP is no longer computed for maps that can't be converted to the active ruleset (shown as `—`).
 - The current map no longer flickers back to log-only text in mania: the osu! API prefixes difficulty names with the key count (`[4K] Hard`) while osu!lazer's log does not, and already-resolved maps are now re-resolved instantly from cache.
 - Leaving the results screen no longer briefly reports `PLAYING` (osu!lazer unwinds its screen stack through the finished player).
+- A mode switch no longer brings back the last ranked map after a local/unranked map was selected, and a slow score-ruleset lookup can no longer undo a newer ruleset switch.
+- mania difficulties that differ only by key count (`[4K] Hard` / `[7K] Hard`) are never confused through their shared log name.
+- Converted maps without ruleset attributes show `★ —` instead of the native mode's star rating.
+- Changing the configured player clears the other modes' cached stats.
+- Diagnostics keep recording after repeated log rotations on Windows; Linux autostart units escape `%` in paths.
 
 ### Changed
 

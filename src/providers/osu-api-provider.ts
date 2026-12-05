@@ -125,6 +125,8 @@ class LruCache<K, V> {
  * Identity of a beatmap difficulty as osu!lazer's log names it. The osu! API prefixes mania
  * difficulty names with the key count ("[4K] Advanced") while the log does not ("Advanced").
  */
+const AMBIGUOUS_IDENTITY = -1;
+
 export function beatmapIdentityKey(artist: string, title: string, difficulty: string): string {
   const diff = difficulty.replace(/^\[\d+K\]\s*/i, '');
   return [artist, title, diff]
@@ -225,15 +227,21 @@ export class OsuApiProvider implements DataProvider {
   private selectionSeq = 0;
   private lastBeatmapId: number | null = null;
   private refreshAfterFlight = false;
-  /** Log-name identity → beatmap id for maps resolved this run (instant re-selection). */
+  /**
+   * Log-name identity → beatmap id for maps resolved this run (instant re-selection).
+   * `AMBIGUOUS_IDENTITY` marks names shared by several difficulties (e.g. `[4K] Hard` and
+   * `[7K] Hard` both log as "Hard"); those always wait for the real beatmap id.
+   */
   private resolvedByIdentity = new LruCache<string, number>(500);
+  /** Bumped on every ruleset change so slow score-ruleset lookups can't undo a newer switch. */
+  private modeGeneration = 0;
 
   constructor(options: OsuApiProviderOptions) {
     this.historyStore = options.historyStore;
     this.getClientSecret = options.getClientSecret;
     this.baseUrl = (options.baseUrl ?? 'https://osu.ppy.sh/api/v2').replace(/\/+$/, '');
     this.oauthUrl = options.oauthUrl ?? 'https://osu.ppy.sh/oauth/token';
-    this.userAgent = options.userAgent ?? 'osuLiveTrack/0.1.0';
+    this.userAgent = options.userAgent ?? 'osuLiveTrack/0.2.0';
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.selectDebounceMs = options.selectDebounceMs ?? 400;
     this.postSubmitDelaysMs = options.postSubmitDelaysMs ?? [2000, 6000];
@@ -301,6 +309,9 @@ export class OsuApiProvider implements DataProvider {
   }
 
   cancelPendingBeatmap(): void {
+    // The selection moved to a map the API doesn't know (local/unranked): forget the last API
+    // map so a mode switch doesn't bring it back.
+    this.lastBeatmapId = null;
     this.selectionSeq += 1;
     if (this.selectTimer) {
       clearTimeout(this.selectTimer);
@@ -326,6 +337,7 @@ export class OsuApiProvider implements DataProvider {
    */
   onGameModeChanged(): void {
     if (this.stopped || !this.ctx) return;
+    this.modeGeneration += 1;
     this.idleStreak = 0;
     if (this.inFlightRefresh) {
       this.refreshAfterFlight = true;
@@ -346,7 +358,7 @@ export class OsuApiProvider implements DataProvider {
     const id = this.resolvedByIdentity.get(
       beatmapIdentityKey(info.artist, info.title, info.difficulty),
     );
-    if (id === undefined) return false;
+    if (id === undefined || id === AMBIGUOUS_IDENTITY) return false;
     this.lastBeatmapId = id;
     if (this.selectTimer) {
       clearTimeout(this.selectTimer);
@@ -356,6 +368,14 @@ export class OsuApiProvider implements DataProvider {
     diagnostics.count('cache.logName.hit');
     void this.resolveBeatmap(id, this.selectionSeq);
     return true;
+  }
+
+  /** True when several resolved difficulties share this log name, so it can't identify a map. */
+  isAmbiguousLogName(info: { artist: string; title: string; difficulty: string }): boolean {
+    return (
+      this.resolvedByIdentity.get(beatmapIdentityKey(info.artist, info.title, info.difficulty)) ===
+      AMBIGUOUS_IDENTITY
+    );
   }
 
   onScoreSubmitted(scoreId?: number): void {
@@ -393,10 +413,14 @@ export class OsuApiProvider implements DataProvider {
   }
 
   private async detectScoreRuleset(scoreId: number): Promise<void> {
+    const generation = this.modeGeneration;
     try {
       const score = await this.apiRequest<{ ruleset_id?: number }>(`/scores/${scoreId}`);
       const mode = rulesetIdToMode(score.ruleset_id);
-      if (mode && !this.stopped) this.onRulesetDetected?.(mode);
+      // A ruleset switch after the submission wins over the (older) score's ruleset.
+      if (mode && !this.stopped && generation === this.modeGeneration) {
+        this.onRulesetDetected?.(mode);
+      }
     } catch {
       // Best effort: game.ini detection and the configured mode still apply.
     }
@@ -790,7 +814,8 @@ export class OsuApiProvider implements DataProvider {
         coverUrl,
         mods: [],
         modRate: 1,
-        stars: fallbackAttrs.starRating,
+        // A convert without ruleset attributes has no known star rating in this mode.
+        stars: attrs || isNativeMode ? fallbackAttrs.starRating : null,
         baseStars: beatmap.difficulty_rating,
         bpm: beatmap.bpm,
         ar: beatmap.ar,
@@ -803,9 +828,11 @@ export class OsuApiProvider implements DataProvider {
         source: 'api',
       };
 
+      const identity = beatmapIdentityKey(mapState.artist, mapState.title, mapState.difficulty);
+      const knownId = this.resolvedByIdentity.get(identity);
       this.resolvedByIdentity.set(
-        beatmapIdentityKey(mapState.artist, mapState.title, mapState.difficulty),
-        beatmap.id,
+        identity,
+        knownId === undefined || knownId === beatmap.id ? beatmap.id : AMBIGUOUS_IDENTITY,
       );
       ctx.stateStore.setCurrentMap(mapState);
     } catch {
