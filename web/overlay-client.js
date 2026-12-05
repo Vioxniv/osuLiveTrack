@@ -359,7 +359,7 @@ function renderRankGraph(state, cfg) {
       </div>
       <div class="olt-rank-hero">
         <span id="olt-global-rank" class="olt-rank-main olt-num">#${fmtNum(state.profile.globalRank)}</span>
-        <span id="olt-profile-pp" class="olt-rank-sub olt-num">${fmtNum(state.profile.pp, 0, ' pp')} · ${esc(modeShortLabel(state.gameMode))}</span>
+        <span id="olt-profile-pp" class="olt-rank-sub olt-num">${fmtNum(state.profile.pp, 0, ' pp')}<span class="olt-rank-mode"> · ${esc(modeShortLabel(state.gameMode))}</span></span>
       </div>
       <div class="olt-bars-wrap">${barCols || '<span class="olt-kicker">Waiting for rank history</span>'}</div>
       <div class="olt-bars-axis">${axisCols}</div>
