@@ -24,6 +24,9 @@ const els = {
   form: document.getElementById('config-form'),
   username: document.getElementById('osu-username'),
   mode: document.getElementById('osu-mode'),
+  autoMode: document.getElementById('osu-auto-mode'),
+  modeButtons: [...document.querySelectorAll('.dash-mode-btn')],
+  modeSource: document.getElementById('mode-source'),
   clientId: document.getElementById('osu-client-id'),
   clientSecret: document.getElementById('osu-client-secret'),
   secretStatus: document.getElementById('secret-status'),
@@ -58,6 +61,45 @@ const els = {
 };
 
 let serverUrls = null;
+
+const MODE_SOURCE_TEXT = {
+  config: 'default from config',
+  lazer: 'following osu!lazer',
+  score: 'from your last score',
+  manual: 'set manually',
+};
+
+function renderActiveMode(gameMode, source) {
+  for (const btn of els.modeButtons) {
+    const active = btn.dataset.mode === gameMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  els.modeSource.textContent = MODE_SOURCE_TEXT[source] || '';
+}
+
+function watchActiveMode() {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('state', (ev) => {
+    try {
+      const state = JSON.parse(ev.data);
+      renderActiveMode(state.gameMode, state.gameModeSource);
+    } catch {
+      // ignore malformed frames
+    }
+  });
+}
+
+for (const btn of els.modeButtons) {
+  btn.addEventListener('click', async () => {
+    try {
+      const res = await apiPost('/api/mode', { mode: btn.dataset.mode });
+      renderActiveMode(res.gameMode, res.gameModeSource);
+    } catch (err) {
+      els.saveStatus.textContent = err.message;
+    }
+  });
+}
 
 function buildOverlayUrl() {
   const layout = els.layout.value;
@@ -168,6 +210,8 @@ async function loadInitialData() {
 
   els.username.value = cfg.osu.username || '';
   els.mode.value = cfg.osu.mode || 'osu';
+  els.autoMode.checked = cfg.osu.autoDetectMode !== false;
+  renderActiveMode(health.gameMode, health.gameModeSource);
   els.clientId.value = cfg.osu.clientId || '';
   els.secretStatus.textContent = cfg.hasClientSecret ? 'Set' : 'Not set';
   els.secretStatus.classList.toggle('is-set', Boolean(cfg.hasClientSecret));
@@ -227,6 +271,7 @@ els.form.addEventListener('submit', async (ev) => {
     osu: {
       username: els.username.value.trim(),
       mode: els.mode.value,
+      autoDetectMode: els.autoMode.checked,
       clientId: els.clientId.value.trim(),
     },
     lazer: {
@@ -316,3 +361,4 @@ els.btnReset.addEventListener('click', async () => {
 });
 
 loadInitialData();
+watchActiveMode();

@@ -1,6 +1,9 @@
+import { diagnostics, normalizeEndpoint } from '../core/diagnostics.js';
 import type { HistoryStore } from '../core/history-store.js';
+import { decodeHtmlEntities } from '../core/text.js';
 import type { CurrentMapState, GameMode, HitCounts, PlaySummary } from '../core/types.js';
 import { sanitizeError } from '../server/security.js';
+import { rulesetIdToMode } from './ruleset-watcher.js';
 import type { DataProvider, ProviderContext } from './types.js';
 import { calculateWhatIfPp, type DifficultyAttributes } from './what-if.js';
 
@@ -31,6 +34,8 @@ interface RawOsuBeatmap {
   beatmapset_id: number;
   version: string;
   difficulty_rating: number;
+  /** Native ruleset short name. Only osu!standard maps convert to other rulesets. */
+  mode?: string;
   bpm: number;
   ar: number;
   accuracy: number;
@@ -116,6 +121,17 @@ class LruCache<K, V> {
   }
 }
 
+/**
+ * Identity of a beatmap difficulty as osu!lazer's log names it. The osu! API prefixes mania
+ * difficulty names with the key count ("[4K] Advanced") while the log does not ("Advanced").
+ */
+export function beatmapIdentityKey(artist: string, title: string, difficulty: string): string {
+  const diff = difficulty.replace(/^\[\d+K\]\s*/i, '');
+  return [artist, title, diff]
+    .map((s) => decodeHtmlEntities(s).trim().toLowerCase())
+    .join('\u0000');
+}
+
 function normalizeMods(mods: Array<string | { acronym: string }> | undefined): string[] {
   if (!mods) return [];
   return mods
@@ -139,8 +155,8 @@ function toPlaySummary(score: RawOsuScore): PlaySummary {
   const accuracy = score.accuracy <= 1 ? score.accuracy * 100 : score.accuracy;
   return {
     scoreId: score.id,
-    beatmapTitle: score.beatmapset?.title ?? 'Unknown Beatmap',
-    difficulty: score.beatmap?.version ?? '',
+    beatmapTitle: decodeHtmlEntities(score.beatmapset?.title ?? 'Unknown Beatmap'),
+    difficulty: decodeHtmlEntities(score.beatmap?.version ?? ''),
     grade: score.rank,
     passed: score.passed,
     accuracy: Math.round(accuracy * 100) / 100,
@@ -170,6 +186,8 @@ export interface OsuApiProviderOptions {
   maxRequestsPerMinute?: number;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Called with the ruleset of a freshly submitted score (looked up via `GET /scores/{id}`). */
+  onRulesetDetected?: (mode: GameMode) => void;
 }
 
 export class OsuApiProvider implements DataProvider {
@@ -186,6 +204,7 @@ export class OsuApiProvider implements DataProvider {
   private readonly maxRequestsPerMinute: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly onRulesetDetected?: (mode: GameMode) => void;
 
   private ctx: ProviderContext | null = null;
   private token: OsuToken | null = null;
@@ -201,8 +220,13 @@ export class OsuApiProvider implements DataProvider {
   private rateLimitChain: Promise<void> = Promise.resolve();
   private idleStreak = 0;
   private stopped = false;
-  private hydrated = false;
+  /** Modes whose recent scores were already marked as seen this run (so old plays don't count). */
+  private hydratedModes = new Set<GameMode>();
   private selectionSeq = 0;
+  private lastBeatmapId: number | null = null;
+  private refreshAfterFlight = false;
+  /** Log-name identity → beatmap id for maps resolved this run (instant re-selection). */
+  private resolvedByIdentity = new LruCache<string, number>(500);
 
   constructor(options: OsuApiProviderOptions) {
     this.historyStore = options.historyStore;
@@ -216,6 +240,7 @@ export class OsuApiProvider implements DataProvider {
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
     this.maxRequestsPerMinute = options.maxRequestsPerMinute ?? 40;
     this.now = options.now ?? (() => Date.now());
+    this.onRulesetDetected = options.onRulesetDetected;
     this.sleep =
       options.sleep ??
       ((ms, signal) =>
@@ -241,7 +266,7 @@ export class OsuApiProvider implements DataProvider {
     this.ctx = ctx;
     this.stopped = false;
     this.stopController = new AbortController();
-    this.hydrated = false;
+    this.hydratedModes.clear();
     this.selectionSeq = 0;
     this.idleStreak = 0;
     await this.refresh();
@@ -284,6 +309,7 @@ export class OsuApiProvider implements DataProvider {
   }
 
   onBeatmapSelected(beatmapId: number): void {
+    this.lastBeatmapId = beatmapId;
     this.selectionSeq += 1;
     const seq = this.selectionSeq;
     if (this.selectTimer) clearTimeout(this.selectTimer);
@@ -293,8 +319,50 @@ export class OsuApiProvider implements DataProvider {
     this.selectTimer.unref?.();
   }
 
-  onScoreSubmitted(): void {
+  /**
+   * The active ruleset changed (the provider reads it through `ctx.getConfig().osu.mode`).
+   * Results still in flight for the old mode are discarded; the new mode is fetched right away
+   * and the selected beatmap is re-resolved for ruleset-specific stars and what-if PP.
+   */
+  onGameModeChanged(): void {
+    if (this.stopped || !this.ctx) return;
     this.idleStreak = 0;
+    if (this.inFlightRefresh) {
+      this.refreshAfterFlight = true;
+    } else {
+      void this.refresh();
+    }
+    if (this.lastBeatmapId !== null) {
+      this.onBeatmapSelected(this.lastBeatmapId);
+    }
+  }
+
+  /**
+   * A log line named the selected map. If it was resolved before, show the full API data right
+   * away from cache instead of the bare log text. Returns true when handled.
+   */
+  tryResolveFromLogName(info: { artist: string; title: string; difficulty: string }): boolean {
+    if (this.stopped || !this.ctx) return false;
+    const id = this.resolvedByIdentity.get(
+      beatmapIdentityKey(info.artist, info.title, info.difficulty),
+    );
+    if (id === undefined) return false;
+    this.lastBeatmapId = id;
+    if (this.selectTimer) {
+      clearTimeout(this.selectTimer);
+      this.selectTimer = null;
+    }
+    this.selectionSeq += 1;
+    diagnostics.count('cache.logName.hit');
+    void this.resolveBeatmap(id, this.selectionSeq);
+    return true;
+  }
+
+  onScoreSubmitted(scoreId?: number): void {
+    this.idleStreak = 0;
+    if (scoreId !== undefined && this.onRulesetDetected) {
+      void this.detectScoreRuleset(scoreId);
+    }
     for (const t of this.submitTimers.splice(0)) {
       clearTimeout(t);
     }
@@ -311,10 +379,32 @@ export class OsuApiProvider implements DataProvider {
     if (this.inFlightRefresh) {
       return this.inFlightRefresh;
     }
-    this.inFlightRefresh = this.doRefresh().finally(() => {
-      this.inFlightRefresh = null;
-    });
+    diagnostics.count('api.refreshes');
+    this.inFlightRefresh = diagnostics
+      .time('api.refreshMs', () => this.doRefresh())
+      .finally(() => {
+        this.inFlightRefresh = null;
+        if (this.refreshAfterFlight) {
+          this.refreshAfterFlight = false;
+          void this.refresh();
+        }
+      });
     return this.inFlightRefresh;
+  }
+
+  private async detectScoreRuleset(scoreId: number): Promise<void> {
+    try {
+      const score = await this.apiRequest<{ ruleset_id?: number }>(`/scores/${scoreId}`);
+      const mode = rulesetIdToMode(score.ruleset_id);
+      if (mode && !this.stopped) this.onRulesetDetected?.(mode);
+    } catch {
+      // Best effort: game.ini detection and the configured mode still apply.
+    }
+  }
+
+  /** True when the active mode moved on while a request for `mode` was in flight. */
+  private isStaleMode(ctx: ProviderContext, mode: GameMode): boolean {
+    return ctx.getConfig().osu.mode !== mode;
   }
 
   private scheduleNextPoll(): void {
@@ -399,6 +489,7 @@ export class OsuApiProvider implements DataProvider {
       scope: 'public',
     });
 
+    diagnostics.count('api.oauthTokens');
     const res = await this.fetchWithAbort(this.oauthUrl, {
       method: 'POST',
       headers: {
@@ -433,6 +524,10 @@ export class OsuApiProvider implements DataProvider {
   ): Promise<T> {
     if (this.stopped || !this.ctx) throw new Error('Provider stopped');
     const token = await this.ensureToken();
+    const endpointKey = `api.req ${init.method ?? 'GET'} ${normalizeEndpoint(endpointPath)}`;
+    diagnostics.count('api.requests');
+    diagnostics.count(endpointKey);
+    const startedAt = performance.now();
     const res = await this.fetchWithAbort(`${this.baseUrl}${endpointPath}`, {
       method: init.method ?? 'GET',
       headers: {
@@ -444,7 +539,11 @@ export class OsuApiProvider implements DataProvider {
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     });
 
+    diagnostics.timing('api.latencyMs', performance.now() - startedAt);
+    if (!res.ok) diagnostics.count(`api.status.${res.status}`);
+
     if (res.status === 429 && attempt < 3) {
+      diagnostics.event('api-rate-limited', { endpoint: normalizeEndpoint(endpointPath), attempt });
       const retryAfter = Number(res.headers.get('retry-after'));
       const baseDelay =
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
@@ -476,7 +575,7 @@ export class OsuApiProvider implements DataProvider {
       const user = await this.apiRequest<RawOsuUser>(
         `/users/${encodeURIComponent(cfg.osu.username)}/${mode}`,
       );
-      if (this.stopped || this.ctx !== ctx) return;
+      if (this.stopped || this.ctx !== ctx || this.isStaleMode(ctx, mode)) return;
 
       const globalRank = user.statistics?.global_rank ?? null;
       const countryRank = user.statistics?.country_rank ?? null;
@@ -509,7 +608,7 @@ export class OsuApiProvider implements DataProvider {
           `/users/${user.id}/scores/best?mode=${mode}&limit=${cfg.overlay.recentBestCount}`,
         ).catch(() => [] as RawOsuScore[]),
       ]);
-      if (this.stopped || this.ctx !== ctx) return;
+      if (this.stopped || this.ctx !== ctx || this.isStaleMode(ctx, mode)) return;
 
       const prevState = ctx.stateStore.getState();
       let updatedSession = historyResult.session;
@@ -518,7 +617,7 @@ export class OsuApiProvider implements DataProvider {
 
       if (recentFetchOk) {
         if (recentScores.length > 0) {
-          if (!this.hydrated) {
+          if (!this.hydratedModes.has(mode)) {
             for (const score of recentScores) {
               this.historyStore.hydrateSeenScore(user.id, mode, score.id);
             }
@@ -532,7 +631,7 @@ export class OsuApiProvider implements DataProvider {
             }
           }
         }
-        this.hydrated = true;
+        this.hydratedModes.add(mode);
       }
 
       const recentBest = bestScore ? toPlaySummary(bestScore) : prevState.recentBest;
@@ -573,8 +672,9 @@ export class OsuApiProvider implements DataProvider {
         },
       }));
     } catch (err) {
-      if (this.stopped || this.ctx !== ctx) return;
+      if (this.stopped || this.ctx !== ctx || this.isStaleMode(ctx, mode)) return;
       const sanitized = sanitizeError(err, [this.getClientSecret(), this.token?.accessToken]);
+      diagnostics.count('api.refreshErrors');
       ctx.stateStore.setConnection({
         apiStatus: 'error',
         lastError: sanitized,
@@ -591,15 +691,22 @@ export class OsuApiProvider implements DataProvider {
 
     try {
       let beatmap = this.beatmapCache.get(beatmapId);
+      diagnostics.count(beatmap ? 'cache.beatmap.hit' : 'cache.beatmap.miss');
       if (!beatmap) {
         beatmap = await this.apiRequest<RawOsuBeatmap>(`/beatmaps/${beatmapId}`);
         this.beatmapCache.set(beatmapId, beatmap);
       }
       if (this.stopped || this.ctx !== ctx || expectedSeq !== this.selectionSeq) return;
 
+      // A taiko/catch/mania map can't be played in another ruleset: no converted stats exist,
+      // so show "—" instead of what-if numbers computed for the wrong mode.
+      const playableInMode = !beatmap.mode || beatmap.mode === 'osu' || beatmap.mode === mode;
+
       const attrKey = `${beatmapId}:${mode}:`;
       let attrs = this.attrCache.get(attrKey);
-      if (!attrs) {
+      if (playableInMode)
+        diagnostics.count(attrs ? 'cache.attributes.hit' : 'cache.attributes.miss');
+      if (!attrs && playableInMode) {
         try {
           const attrRes = await this.apiRequest<{
             attributes?: {
@@ -611,6 +718,7 @@ export class OsuApiProvider implements DataProvider {
               slider_factor?: number;
               overall_difficulty?: number;
               approach_rate?: number;
+              mono_stamina_factor?: number;
             };
           }>(`/beatmaps/${beatmapId}/attributes`, {
             method: 'POST',
@@ -624,6 +732,7 @@ export class OsuApiProvider implements DataProvider {
               speedDifficulty: attrRes.attributes.speed_difficulty,
               flashlightDifficulty: attrRes.attributes.flashlight_difficulty,
               sliderFactor: attrRes.attributes.slider_factor,
+              monoStaminaFactor: attrRes.attributes.mono_stamina_factor,
               overallDifficulty: attrRes.attributes.overall_difficulty ?? beatmap.accuracy,
               approachRate: attrRes.attributes.approach_rate ?? beatmap.ar,
               hitObjectCount:
@@ -637,7 +746,14 @@ export class OsuApiProvider implements DataProvider {
           // Fallback to beatmap base star rating
         }
       }
-      if (this.stopped || this.ctx !== ctx || expectedSeq !== this.selectionSeq) return;
+      if (
+        this.stopped ||
+        this.ctx !== ctx ||
+        expectedSeq !== this.selectionSeq ||
+        this.isStaleMode(ctx, mode)
+      ) {
+        return;
+      }
 
       const fallbackAttrs: DifficultyAttributes = attrs ?? {
         starRating: beatmap.difficulty_rating,
@@ -650,7 +766,14 @@ export class OsuApiProvider implements DataProvider {
             (beatmap.count_spinners ?? 0) || undefined,
       };
 
-      const whatIf = calculateWhatIfPp(fallbackAttrs, mode);
+      // Without ruleset attributes, a convert's star rating is unknown (the beatmap's own rating is
+      // for its native mode), so only native-mode maps may fall back to it.
+      const isNativeMode = !beatmap.mode || beatmap.mode === mode;
+      const whatIf =
+        playableInMode && (attrs || isNativeMode)
+          ? diagnostics.time('pp.whatIfMs', () => calculateWhatIfPp(fallbackAttrs, mode))
+          : null;
+      diagnostics.count(whatIf ? 'pp.whatIfComputed' : 'pp.whatIfUnavailable');
       const coverUrl =
         beatmap.beatmapset?.covers?.['cover@2x'] ??
         beatmap.beatmapset?.covers?.cover ??
@@ -660,10 +783,10 @@ export class OsuApiProvider implements DataProvider {
       const mapState: CurrentMapState = {
         beatmapId: beatmap.id,
         beatmapSetId: beatmap.beatmapset_id,
-        title: beatmap.beatmapset?.title ?? `Beatmap #${beatmap.id}`,
-        artist: beatmap.beatmapset?.artist ?? 'Unknown Artist',
-        mapper: beatmap.beatmapset?.creator ?? 'Unknown',
-        difficulty: beatmap.version,
+        title: decodeHtmlEntities(beatmap.beatmapset?.title ?? `Beatmap #${beatmap.id}`),
+        artist: decodeHtmlEntities(beatmap.beatmapset?.artist ?? 'Unknown Artist'),
+        mapper: decodeHtmlEntities(beatmap.beatmapset?.creator ?? 'Unknown'),
+        difficulty: decodeHtmlEntities(beatmap.version),
         coverUrl,
         mods: [],
         modRate: 1,
@@ -680,6 +803,10 @@ export class OsuApiProvider implements DataProvider {
         source: 'api',
       };
 
+      this.resolvedByIdentity.set(
+        beatmapIdentityKey(mapState.artist, mapState.title, mapState.difficulty),
+        beatmap.id,
+      );
       ctx.stateStore.setCurrentMap(mapState);
     } catch {
       // Unranked/local maps stay on log-fallback text cleanly

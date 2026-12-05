@@ -631,6 +631,22 @@ body {
   }
 }
 
+/* Ruleset switch: brief fade-in of the new mode's numbers */
+.olt-shell.olt-mode-switch .olt-panel {
+  animation: oltModeSwitch 420ms var(--olt-ease) both;
+}
+
+@keyframes oltModeSwitch {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { ConfigStore } from '../core/config-store.js';
+import { diagnostics } from '../core/diagnostics.js';
 import type { HistoryStore } from '../core/history-store.js';
 import { buildCapabilitiesMatrix, StateStore } from '../core/state-store.js';
-import type { PublicConfig } from '../core/types.js';
+import { type GameMode, isGameMode, type PublicConfig } from '../core/types.js';
 import { DemoProvider } from '../providers/demo-provider.js';
 import {
   generateAdminToken,
@@ -46,6 +47,8 @@ export interface HttpServerOptions {
   keepaliveMs?: number;
   onConfigUpdated?: (config: PublicConfig) => Promise<void> | void;
   onRefresh?: () => Promise<void> | void;
+  /** Manual ruleset switch from the dashboard; applied live without restarting providers. */
+  onGameModeChange?: (mode: GameMode) => Promise<void> | void;
 }
 
 export interface OverlayUrls {
@@ -164,11 +167,16 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     options.keepaliveMs ??
     (Number.isFinite(envKeepalive) && envKeepalive >= 50 ? envKeepalive : SSE_KEEPALIVE_MS);
 
+  diagnostics.gauge('sseClients', () => sseClients.size);
   const unsubscribeState = options.stateStore.subscribe((nextState) => {
+    if (sseClients.size === 0) return; // nobody listening: skip serialization entirely
     const payload = `event: state\ndata: ${JSON.stringify(nextState)}\n\n`;
+    const bytes = Buffer.byteLength(payload);
     for (const client of sseClients) {
       if (!client.writableEnded) {
         client.write(payload);
+        diagnostics.count('sse.frames');
+        diagnostics.count('sse.bytes', bytes);
       }
     }
   });
@@ -213,8 +221,18 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
         ok: true,
         version,
         mode: state.mode,
+        gameMode: state.gameMode,
+        gameModeSource: state.gameModeSource,
         uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
         providers: state.connection,
+      });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/diagnostics') {
+      sendJson(res, 200, {
+        totals: diagnostics.getTotals(),
+        lastInterval: diagnostics.getLastSnapshot(),
       });
       return;
     }
@@ -360,6 +378,30 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
         });
         options.stateStore.patchState({ session: resetSession });
         sendJson(res, 200, { ok: true, session: resetSession });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/mode') {
+        let body: Record<string, unknown>;
+        try {
+          body = await readJsonBody(req);
+        } catch (err) {
+          sendJson(res, 400, { error: sanitizeError(err, [adminToken]) });
+          return;
+        }
+        if (!isGameMode(body.mode)) {
+          sendJson(res, 400, { error: 'mode must be one of osu, taiko, fruits, mania' });
+          return;
+        }
+        if (options.onGameModeChange) {
+          await options.onGameModeChange(body.mode);
+        }
+        const state = options.stateStore.getState();
+        sendJson(res, 200, {
+          ok: true,
+          gameMode: state.gameMode,
+          gameModeSource: state.gameModeSource,
+        });
         return;
       }
 

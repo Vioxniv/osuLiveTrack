@@ -1,11 +1,14 @@
 {
   "name": "osulivetrack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cross-platform osu!lazer rank bar graph and Streamlabs Browser Source overlay",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
+  },
+  "bin": {
+    "osulivetrack": "scripts/launch.mjs"
   },
   "repository": {
     "type": "git",
@@ -18,8 +21,13 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node scripts/start.mjs",
+    "launch": "node scripts/launch.mjs",
     "setup": "node scripts/setup.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "diag": "node scripts/diag.mjs",
+    "autostart:install": "node scripts/autostart.mjs install",
+    "autostart:uninstall": "node scripts/autostart.mjs uninstall",
+    "autostart:status": "node scripts/autostart.mjs status",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
