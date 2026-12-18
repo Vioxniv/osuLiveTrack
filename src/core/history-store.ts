@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameMode, PlaySummary, RankBarPoint, SessionState } from './types.js';
+import type { GameMode, PlaySummary, RankBarPoint, SessionState, StoredPlay } from './types.js';
 
 interface BucketHistoryEntry {
   dailyRanks: Record<string, number>;
   session: SessionState;
   seenScoreIds: string[];
+  plays: StoredPlay[];
+  lastSentence: string | null;
 }
 
 interface HistoryFileData {
@@ -14,6 +16,7 @@ interface HistoryFileData {
 }
 
 const MAX_SEEN_SCORES = 100;
+const MAX_STORED_PLAYS = 100;
 const DAY_SHORT_FORMATTER = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
 const MONTH_DAY_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
@@ -79,15 +82,19 @@ export interface HistoryStoreOptions {
 export class HistoryStore {
   private readonly filePath: string;
   private data: HistoryFileData;
+  private readonly canSave: boolean;
+  private backupWritten = false;
 
   constructor(options: HistoryStoreOptions = {}) {
     this.filePath = options.filePath ?? path.join(process.cwd(), 'data', 'history.json');
-    this.data = this.load();
+    const loaded = this.load();
+    this.data = loaded.data;
+    this.canSave = loaded.canSave;
   }
 
-  private load(): HistoryFileData {
+  private load(): { data: HistoryFileData; canSave: boolean } {
     if (!fs.existsSync(this.filePath)) {
-      return { version: 1, profiles: {} };
+      return { data: { version: 1, profiles: {} }, canSave: true };
     }
     try {
       const raw = fs.readFileSync(this.filePath, 'utf8');
@@ -98,17 +105,46 @@ export class HistoryStore {
         parsed.profiles &&
         typeof parsed.profiles === 'object'
       ) {
-        return { version: 1, profiles: parsed.profiles };
+        for (const entry of Object.values(parsed.profiles)) {
+          if (!entry || typeof entry !== 'object') continue;
+          entry.plays = Array.isArray(entry.plays) ? entry.plays : [];
+          entry.lastSentence = typeof entry.lastSentence === 'string' ? entry.lastSentence : null;
+        }
+        return { data: { version: 1, profiles: parsed.profiles }, canSave: true };
       }
     } catch {
-      // Corrupt history file falls back cleanly rather than crashing server startup
+      // Corrupt history file falls back cleanly rather than crashing server startup.
     }
-    return { version: 1, profiles: {} };
+    return { data: { version: 1, profiles: {} }, canSave: false };
   }
 
   private save(): void {
+    if (!this.canSave) return;
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    fs.writeFileSync(this.filePath, `${JSON.stringify(this.data, null, 2)}\n`, 'utf8');
+    if (!this.backupWritten && fs.existsSync(this.filePath)) {
+      const sibling = `${this.filePath}.v1-backup`;
+      if (!fs.existsSync(sibling)) {
+        const bytes = fs.readFileSync(this.filePath);
+        const backupFd = fs.openSync(sibling, 'w');
+        try {
+          fs.writeSync(backupFd, bytes);
+          fs.fsyncSync(backupFd);
+        } finally {
+          fs.closeSync(backupFd);
+        }
+      }
+      this.backupWritten = true;
+    }
+    const tempPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+    const payload = `${JSON.stringify(this.data, null, 2)}\n`;
+    const fd = fs.openSync(tempPath, 'w');
+    try {
+      fs.writeSync(fd, payload);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tempPath, this.filePath);
   }
 
   private getKey(userId: number | string, mode: GameMode): string {
@@ -129,6 +165,8 @@ export class HistoryStore {
       dailyRanks: {},
       session: createEmptySession(now.toISOString(), currentRank, currentCountryRank, currentPp),
       seenScoreIds: [],
+      plays: [],
+      lastSentence: null,
     };
     this.data.profiles[key] = created;
     return created;
@@ -260,6 +298,23 @@ export class HistoryStore {
     }
 
     return structuredClone(entry.session);
+  }
+
+  appendStoredPlay(params: { userId: number | string; mode: GameMode; play: StoredPlay }): void {
+    const key = this.getKey(params.userId, params.mode);
+    const entry = this.ensureEntry(key, new Date(), null, null, null);
+    const scoreId = String(params.play.scoreId);
+    const existing = entry.plays.findIndex((play) => play.scoreId === scoreId);
+    const next = { ...params.play, scoreId };
+    if (existing >= 0) {
+      entry.plays[existing] = next;
+    } else {
+      entry.plays.push(next);
+      if (entry.plays.length > MAX_STORED_PLAYS) {
+        entry.plays.splice(0, entry.plays.length - MAX_STORED_PLAYS);
+      }
+    }
+    this.save();
   }
 
   hydrateSeenScore(userId: number | string, mode: GameMode, scoreId: number | string): void {

@@ -92,6 +92,25 @@ export interface LivePlayState {
   source: DataSource;
 }
 
+export interface StoredPlay {
+  scoreId: string;
+  beatmapId: number | null;
+  title: string;
+  difficulty: string;
+  difficultyRating: number | null;
+  approachRate: number | null;
+  aimDifficulty: number | null;
+  speedDifficulty: number | null;
+  grade: string;
+  passed: boolean;
+  accuracy: number;
+  pp: number | null;
+  mods: string[];
+  combo: number | null;
+  hits: HitCounts | null;
+  playedAt: string;
+}
+
 export interface PlaySummary {
   scoreId: number | string;
   beatmapTitle: string;

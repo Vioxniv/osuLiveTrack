@@ -136,6 +136,358 @@ describe('HistoryStore', () => {
     assert.equal(reset.startRank, 42200);
   });
 
+  it('keeps the session at 239 idle minutes and resets it at 240', () => {
+    const filePath = makeHistoryPath();
+    const store = new HistoryStore({ filePath });
+    const start = new Date(2026, 10, 28, 12, 0, 0);
+    const play: PlaySummary = {
+      scoreId: 9100,
+      beatmapTitle: 'Map A',
+      difficulty: 'Insane',
+      grade: 'S',
+      passed: true,
+      accuracy: 98.5,
+      pp: 180.2,
+      ppIfFc: 180.2,
+      score: 950000,
+      combo: 500,
+      maxCombo: 500,
+      mods: ['HD'],
+      hits: null,
+      isPersonalBest: true,
+      playedAt: start.toISOString(),
+      source: 'api',
+    };
+
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [43000],
+      currentRank: 42300,
+      currentCountryRank: 6500,
+      currentPp: 4800,
+      days: 7,
+      now: start,
+      autoResetAfterIdleMinutes: 240,
+    });
+    store.recordPlay({ userId: 1001, mode: 'osu', play, now: start });
+
+    const kept = store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [43000, 42100],
+      currentRank: 42100,
+      currentCountryRank: 6400,
+      currentPp: 4818,
+      days: 7,
+      now: new Date(start.getTime() + 239 * 60_000),
+      autoResetAfterIdleMinutes: 240,
+    });
+    assert.equal(kept.session.bestPlay?.beatmapTitle, 'Map A');
+    assert.equal(kept.session.playCount, 1);
+    assert.equal(kept.session.startRank, 42300);
+    assert.equal(kept.session.rankDelta, 200);
+
+    const reset = store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [43000, 42050],
+      currentRank: 42050,
+      currentCountryRank: 6390,
+      currentPp: 4820,
+      days: 7,
+      now: new Date(start.getTime() + 240 * 60_000),
+      autoResetAfterIdleMinutes: 240,
+    });
+    assert.equal(reset.session.bestPlay, null);
+    assert.equal(reset.session.playCount, 0);
+    assert.equal(reset.session.startRank, 42050);
+    assert.equal(reset.session.rankDelta, 0);
+  });
+
+  it('keeps a version-1 rank file when play rows are introduced', () => {
+    const filePath = makeHistoryPath();
+    const startedAt = '2026-12-01T12:00:00.000Z';
+    fs.writeFileSync(
+      filePath,
+      `${JSON.stringify({
+        version: 1,
+        profiles: {
+          '1001:osu': {
+            dailyRanks: { '2026-11-30': 1000 },
+            session: {
+              startedAt,
+              lastActivityAt: startedAt,
+              startRank: 1000,
+              startCountryRank: 50,
+              startPp: 4000,
+              rankDelta: 0,
+              countryRankDelta: 0,
+              ppDelta: 0,
+              playCount: 2,
+              passes: 2,
+              fails: 0,
+              bestPlay: null,
+            },
+            seenScoreIds: ['9'],
+          },
+        },
+      })}\n`,
+    );
+
+    const store = new HistoryStore({ filePath });
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [1000],
+      currentRank: 990,
+      currentCountryRank: 50,
+      currentPp: 4010,
+      days: 7,
+      now: new Date('2026-12-01T18:00:00.000Z'),
+    });
+
+    const saved = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+      version: number;
+      profiles: Record<string, { dailyRanks: Record<string, number>; seenScoreIds: string[]; plays: unknown[] }>;
+    };
+    assert.equal(saved.version, 1);
+    assert.equal(saved.profiles['1001:osu']?.dailyRanks['2026-11-30'], 1000);
+    assert.deepEqual(saved.profiles['1001:osu']?.seenScoreIds, ['9']);
+    assert.deepEqual(saved.profiles['1001:osu']?.plays, []);
+    const sibling = fs.readFileSync(`${filePath}.v1-backup`, 'utf8');
+    assert.match(sibling, /"version":1/);
+    assert.doesNotMatch(sibling, /"plays"/);
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [1000],
+      currentRank: 980,
+      currentCountryRank: 50,
+      currentPp: 4020,
+      days: 7,
+      now: new Date('2026-12-01T19:00:00.000Z'),
+    });
+    assert.equal(fs.readFileSync(`${filePath}.v1-backup`, 'utf8'), sibling);
+  });
+
+  it('reloads stored plays beside rank buckets and caps them at 100', () => {
+    const filePath = makeHistoryPath();
+    const startedAt = '2026-12-01T12:00:00.000Z';
+    const plays = Array.from({ length: 2 }, (_, index) => ({
+      scoreId: String(index + 1),
+      beatmapId: index + 10,
+      title: `Map ${index + 1}`,
+      difficulty: 'Insane',
+      difficultyRating: 5.2,
+      approachRate: 9.4,
+      aimDifficulty: 2,
+      speedDifficulty: 2,
+      grade: 'A',
+      passed: true,
+      accuracy: 95,
+      pp: null,
+      mods: ['HD'],
+      combo: 400,
+      hits: { count300: 200, count100: 10, count50: 0, countMiss: 1, countGeki: null, countKatu: null },
+      playedAt: startedAt,
+    }));
+    fs.writeFileSync(
+      filePath,
+      `${JSON.stringify({
+        version: 1,
+        profiles: {
+          '1001:osu': {
+            dailyRanks: { '2026-12-01': 1000 },
+            session: {
+              startedAt,
+              lastActivityAt: startedAt,
+              startRank: 1000,
+              startCountryRank: null,
+              startPp: null,
+              rankDelta: 0,
+              countryRankDelta: 0,
+              ppDelta: 0,
+              playCount: 0,
+              passes: 0,
+              fails: 0,
+              bestPlay: null,
+            },
+            seenScoreIds: [],
+            plays,
+            lastSentence: 'Practice speed on Map 1.',
+          },
+        },
+      })}\n`,
+    );
+
+    const store = new HistoryStore({ filePath });
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [1000],
+      currentRank: 1000,
+      currentCountryRank: null,
+      currentPp: null,
+      days: 7,
+      now: new Date(startedAt),
+    });
+    const reloaded = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+      profiles: Record<string, { plays: Array<{ title: string }>; lastSentence: string; dailyRanks: Record<string, number> }>;
+    };
+    assert.equal(reloaded.profiles['1001:osu']?.plays.length, 2);
+    assert.equal(reloaded.profiles['1001:osu']?.plays[0]?.title, 'Map 1');
+    assert.equal(reloaded.profiles['1001:osu']?.lastSentence, 'Practice speed on Map 1.');
+    assert.equal(reloaded.profiles['1001:osu']?.dailyRanks['2026-12-01'], 1000);
+
+    for (let index = 3; index <= 101; index += 1) {
+      store.appendStoredPlay({
+        userId: 1001,
+        mode: 'osu',
+        play: {
+          scoreId: String(index),
+          beatmapId: index,
+          title: `Map ${index}`,
+          difficulty: 'Insane',
+          difficultyRating: null,
+          approachRate: null,
+          aimDifficulty: null,
+          speedDifficulty: null,
+          grade: 'B',
+          passed: false,
+          accuracy: 80,
+          pp: null,
+          mods: [],
+          combo: 10,
+          hits: null,
+          playedAt: startedAt,
+        },
+      });
+    }
+    const capped = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+      profiles: Record<string, { plays: Array<{ scoreId: string }>; dailyRanks: Record<string, number> }>;
+    };
+    assert.equal(capped.profiles['1001:osu']?.plays.length, 100);
+    assert.equal(capped.profiles['1001:osu']?.plays[0]?.scoreId, '2');
+    assert.equal(capped.profiles['1001:osu']?.dailyRanks['2026-12-01'], 1000);
+  });
+
+  it('drops a corrupt play list without saving over a file that failed to load', () => {
+    const filePath = makeHistoryPath();
+    const startedAt = '2026-12-01T12:00:00.000Z';
+    const original = `${JSON.stringify({
+      version: 1,
+      profiles: {
+        '1001:osu': {
+          dailyRanks: { '2026-12-01': 1000 },
+          session: {
+            startedAt,
+            lastActivityAt: startedAt,
+            startRank: 1000,
+            startCountryRank: null,
+            startPp: null,
+            rankDelta: 0,
+            countryRankDelta: 0,
+            ppDelta: 0,
+            playCount: 1,
+            passes: 1,
+            fails: 0,
+            bestPlay: null,
+          },
+          seenScoreIds: ['4'],
+          plays: { not: 'a list' },
+        },
+      },
+    })}\n`;
+    fs.writeFileSync(filePath, original);
+    const store = new HistoryStore({ filePath });
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [1000],
+      currentRank: 900,
+      currentCountryRank: null,
+      currentPp: null,
+      days: 7,
+      now: new Date(startedAt),
+    });
+    const saved = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+      profiles: Record<
+        string,
+        { plays: unknown[]; dailyRanks: Record<string, number>; seenScoreIds: string[] }
+      >;
+    };
+    assert.deepEqual(saved.profiles['1001:osu']?.plays, []);
+    assert.equal(saved.profiles['1001:osu']?.dailyRanks['2026-12-01'], 900);
+    assert.deepEqual(saved.profiles['1001:osu']?.seenScoreIds, ['4']);
+
+    const brokenPath = makeHistoryPath();
+    fs.writeFileSync(brokenPath, '{');
+    const broken = new HistoryStore({ filePath: brokenPath });
+    broken.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [50000],
+      currentRank: 50000,
+      currentCountryRank: null,
+      currentPp: null,
+      days: 7,
+      now: new Date(startedAt),
+    });
+    assert.equal(fs.readFileSync(brokenPath, 'utf8'), '{');
+  });
+
+  it('reset keeps stored plays when the session is cleared', () => {
+    const filePath = makeHistoryPath();
+    const store = new HistoryStore({ filePath });
+    const now = new Date('2026-12-01T12:00:00.000Z');
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [1000],
+      currentRank: 1000,
+      currentCountryRank: null,
+      currentPp: 10,
+      days: 7,
+      now,
+    });
+    store.appendStoredPlay({
+      userId: 1001,
+      mode: 'osu',
+      play: {
+        scoreId: '55',
+        beatmapId: 55,
+        title: 'Keep Me',
+        difficulty: 'Extra',
+        difficultyRating: null,
+        approachRate: null,
+        aimDifficulty: null,
+        speedDifficulty: null,
+        grade: 'S',
+        passed: true,
+        accuracy: 99,
+        pp: 10,
+        mods: [],
+        combo: 100,
+        hits: null,
+        playedAt: now.toISOString(),
+      },
+    });
+    store.resetSession({
+      userId: 1001,
+      mode: 'osu',
+      currentRank: 900,
+      currentCountryRank: null,
+      currentPp: 11,
+      now,
+    });
+    const saved = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+      profiles: Record<string, { plays: Array<{ title: string }>; session: { playCount: number } }>;
+    };
+    assert.equal(saved.profiles['1001:osu']?.plays[0]?.title, 'Keep Me');
+    assert.equal(saved.profiles['1001:osu']?.session.playCount, 0);
+  });
+
   it('bootstrap(rootDir) writes HistoryStore under rootDir/data/history.json rather than cwd', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olt-boot-'));
     tempDirs.push(dir);
