@@ -265,6 +265,7 @@ function applyThemeAndSizing(displayConfig) {
   rootEl.dataset.theme = cfg.theme;
   rootEl.dataset.layout = cfg.layout;
   rootEl.dataset.glass = cfg.glass ? '1' : '0';
+  rootEl.dataset.sessionDetail = sessionShowsLast(cfg.layout) ? 'full' : 'compact';
 
   rootEl.style.setProperty('--olt-w', String(cfg.w));
   rootEl.style.setProperty('--olt-h', String(cfg.h));
@@ -476,13 +477,27 @@ function renderLiveOrWhatIf(state, cfg) {
   `;
 }
 
-function renderSession(state) {
+function sessionShowsLast(layout) {
+  return layout === 'slot' && window.location.pathname !== '/overlay/session';
+}
+
+function renderRankDelta(rankDelta) {
+  if (rankDelta > 0) return `▲${fmtNum(rankDelta, 0)}`;
+  if (rankDelta < 0) return `▼${fmtNum(Math.abs(rankDelta), 0)}`;
+  return '0';
+}
+
+function renderSession(state, cfg) {
   const s = state.session;
   const last = state.lastPlay;
-  const rankDeltaStr =
-    s.rankDelta > 0 ? `▲${s.rankDelta}` : s.rankDelta < 0 ? `▼${Math.abs(s.rankDelta)}` : '0';
+  const best = s.bestPlay;
+  const rankDeltaStr = renderRankDelta(s.rankDelta);
   const rankColor =
-    s.rankDelta > 0 ? 'color:var(--olt-success)' : s.rankDelta < 0 ? 'color:var(--olt-error)' : '';
+    s.rankDelta > 0
+      ? 'color:var(--olt-success)'
+      : s.rankDelta < 0
+        ? 'color:var(--olt-error)'
+        : 'color:var(--olt-text-secondary)';
   const ppSign = s.ppDelta >= 0 ? '+' : '';
 
   const rankChanged = lastDeltaValues.rank !== null && lastDeltaValues.rank !== s.rankDelta;
@@ -499,28 +514,54 @@ function renderSession(state) {
     : '';
   lastDeltaValues = { rank: s.rankDelta, pp: s.ppDelta };
 
-  const lastRow = last
+  const fromRank = s.startRank == null ? '—' : `#${fmtNum(s.startRank, 0)}`;
+  const nowRank =
+    state.profile.globalRank == null ? '—' : `#${fmtNum(state.profile.globalRank, 0)}`;
+  const playLabel = s.playCount === 1 ? '1 play' : `${s.playCount} plays`;
+
+  let bestName = '';
+  if (best) {
+    bestName = best.difficulty ? `${best.beatmapTitle} [${best.difficulty}]` : best.beatmapTitle;
+  }
+  const bestRow = best
     ? `
+      <div class="olt-play-row">
+        <span class="olt-kicker">BEST</span>
+        <div class="olt-last-main">
+          <span class="olt-grade">${esc(best.grade)}</span>
+          <span class="olt-truncate">${esc(bestName)}</span>
+        </div>
+        <span class="olt-num olt-play-meta">${fmtNum(best.accuracy, 2, '%')} · ${fmtNum(best.pp, 0, 'pp')}</span>
+      </div>
+    `
+    : `<div class="olt-play-row"><span class="olt-kicker">BEST</span><span class="olt-num">—</span></div>`;
+
+  const lastRow = !sessionShowsLast(cfg.layout)
+    ? ''
+    : last
+      ? `
       <div class="olt-last-row">
+        <span class="olt-kicker">LAST</span>
         <div class="olt-last-main">
           <span class="olt-grade ${last.passed ? '' : 'is-fail'}">${esc(last.grade)}</span>
           <span class="olt-truncate">${esc(last.beatmapTitle)}</span>
         </div>
-        <span class="olt-num" style="white-space:nowrap">${fmtNum(last.accuracy, 2, '%')} · ${fmtNum(last.pp, 0, 'pp')}</span>
+        <span class="olt-num olt-play-meta">${fmtNum(last.accuracy, 2, '%')} · ${fmtNum(last.pp, 0, 'pp')}</span>
       </div>
     `
-    : `<div class="olt-last-row"><span class="olt-kicker">LAST PLAY</span><span class="olt-num">—</span></div>`;
+      : `<div class="olt-last-row"><span class="olt-kicker">LAST</span><span class="olt-num">—</span></div>`;
 
   return `
     <section class="olt-panel olt-panel--session" data-panel="session">
-      <div class="olt-session-row">
-        <span class="olt-kicker">SESSION</span>
-        <div class="olt-session-stats olt-num">
-          <span class="${rankFlash}" style="${rankColor}">Rank ${esc(rankDeltaStr)}</span>
-          <span class="${ppFlash}">PP ${ppSign}${fmtNum(s.ppDelta, 1)}</span>
-          <span>${s.playCount} plays</span>
-        </div>
+      <div class="olt-panel-head olt-session-head">
+        <span class="olt-kicker">THIS STREAM</span>
       </div>
+      <div class="olt-race-hero olt-num">
+        <span class="olt-race-num ${rankFlash}" style="${rankColor}">${esc(rankDeltaStr)}</span>
+        <span class="olt-race-num ${ppFlash}">${ppSign}${fmtNum(s.ppDelta, 1)} pp</span>
+      </div>
+      <div class="olt-race-from olt-num">${esc(fromRank)} → ${esc(nowRank)} · ${esc(playLabel)}</div>
+      ${bestRow}
       ${lastRow}
     </section>
   `;
@@ -594,7 +635,7 @@ function renderState(state) {
       if (panel === 'rank-graph') return renderRankGraph(state, cfg);
       if (panel === 'now-playing') return renderNowPlaying(state, cfg);
       if (panel === 'live') return renderLiveOrWhatIf(state, cfg);
-      if (panel === 'session') return renderSession(state);
+      if (panel === 'session') return renderSession(state, cfg);
       if (panel === 'recent-best') return renderRecentBest(state);
       return '';
     })

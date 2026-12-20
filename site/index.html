@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Install the osuLiveTrack local coach on your own computer. Register your own osu! OAuth application, copy a small Q4 GGUF into data/models/, and open the breakdown and companion on that machine." />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <title>Install the osuLiveTrack local coach</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0a12;
+      --bg-raised: #12131f;
+      --line: rgba(255, 255, 255, 0.12);
+      --text: #ffffff;
+      --muted: #a1a1aa;
+      --faint: #71717a;
+      --accent: #8b5cf6;
+      --accent-2: #06b6d4;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.6;
+    }
+
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 3.5rem 1.25rem 4.5rem;
+    }
+
+    p, li { color: var(--muted); }
+    strong { color: var(--text); font-weight: 600; }
+
+    h1, h2, h3 {
+      color: var(--text);
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    h1 { margin: 0.35rem 0 1rem; font-size: 2.15rem; }
+    h2 { margin: 2.75rem 0 0.75rem; font-size: 1.35rem; }
+    h3 { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--text); }
+
+    .kicker {
+      margin: 0;
+      color: var(--accent-2);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    a {
+      color: var(--accent-2);
+      text-underline-offset: 0.18em;
+    }
+
+    a:hover { color: var(--text); }
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    code {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.92em;
+      color: var(--text);
+      background: var(--bg-raised);
+      border: 1px solid var(--line);
+      border-radius: 0.35rem;
+      padding: 0.05em 0.35em;
+    }
+
+    ol {
+      list-style: none;
+      margin: 1.25rem 0 0;
+      padding: 0;
+      counter-reset: step;
+    }
+
+    ol > li {
+      counter-increment: step;
+      margin: 0;
+      padding: 1.1rem 0 1.1rem 3rem;
+      border-top: 1px solid var(--line);
+      position: relative;
+    }
+
+    ol > li:last-child { border-bottom: 1px solid var(--line); }
+
+    ol > li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 1.15rem;
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--text);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      line-height: 1.7rem;
+      text-align: center;
+    }
+
+    ol p { margin: 0; }
+
+    ul { margin: 0.5rem 0 0; padding-left: 1.15rem; }
+    ul li + li { margin-top: 0.35rem; }
+
+    .note {
+      margin-top: 1.5rem;
+      padding: 0.9rem 1rem;
+      background: var(--bg-raised);
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+    }
+
+    footer {
+      margin-top: 2.5rem;
+      color: var(--faint);
+      font-size: 0.92rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="kicker">osuLiveTrack</p>
+    <h1>Install the local coach</h1>
+    <p>The breakdown lists plays stored on your computer. The companion shows accuracy and one next step in its own window. Both stay on the machine that runs osuLiveTrack. There is no hosted account. osuLiveTrack does not download the model.</p>
+
+    <h2>Install steps</h2>
+    <ol>
+      <li>
+        <h3>Run osuLiveTrack on your computer</h3>
+        <p>Install Node.js 20 or newer. Clone <a href="https://github.com/Vioxniv/osuLiveTrack">github.com/Vioxniv/osuLiveTrack</a> and start the launcher in that folder: <code>osuLiveTrack.command</code> on macOS, <code>osuLiveTrack.cmd</code> on Windows, or <code>osuLiveTrack.sh</code> on Linux. The launcher installs dependencies, builds, and starts the server on that computer.</p>
+      </li>
+      <li>
+        <h3>Register your own osu! OAuth application</h3>
+        <p>Each player registers their own application. Open <a href="https://osu.ppy.sh/home/account/edit#oauth">osu! Account Settings → OAuth</a>, create an application named <code>osuLiveTrack</code>, and leave the callback blank or set a callback on your own computer. Enter the credentials in the dashboard the launcher opens. Those credentials stay on that computer.</p>
+      </li>
+      <li>
+        <h3>Copy a Q4 GGUF into data/models/</h3>
+        <p>Copy a Q4 GGUF of about 0.5 to 0.6 GB (Qwen 3.5 0.8B class) into <code>data/models/</code> inside the osuLiveTrack folder. osuLiveTrack does not download the model. Builds of that class are published as <a href="https://huggingface.co/bartowski/Qwen_Qwen3.5-0.8B-GGUF">Qwen 3.5 0.8B GGUF</a> files. The repository does not contain one. Leave the copy in <code>data/models/</code> on your computer.</p>
+      </li>
+      <li>
+        <h3>Add an optional companion SVG</h3>
+        <p>To reskin the companion, copy an SVG to <code>data/skins/companion.svg</code>. A missing file uses the built-in image, then plain text if that image cannot be shown.</p>
+      </li>
+      <li>
+        <h3>Open the breakdown and the companion</h3>
+        <p>The dashboard on that computer links to the breakdown and the companion. The companion is a normal local window. Exclusive fullscreen covers it.</p>
+      </li>
+    </ol>
+
+    <h2>When something is missing</h2>
+    <p>The tracker still runs if credentials are missing, no plays are stored, or the model file is missing. The companion shows a fixed empty state for that case:</p>
+    <ul>
+      <li><strong>No credentials.</strong> The osu! application credentials are not on this computer yet.</li>
+      <li><strong>No plays.</strong> This computer has credentials and a model file, and no stored plays for the active mode yet.</li>
+      <li><strong>No model.</strong> <code>data/models/</code> has no usable model file. The server still starts.</li>
+    </ul>
+    <p class="note">Viewers keep the existing stream overlay. The breakdown and the companion stay on your computer, in ordinary local windows.</p>
+
+    <footer>osuLiveTrack is MIT licensed. This page is static and does not connect to your tracker.</footer>
+  </main>
+</body>
+</html>

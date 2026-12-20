@@ -13,9 +13,30 @@ const SCREENSHOTS_DIR = path.resolve(process.cwd(), 'tests', '__screenshots__');
 const DOC_ASSETS_DIR = path.resolve(process.cwd(), 'docs', 'assets');
 
 const SCENARIOS = [
-  { name: 'slot', query: 'layout=slot&w=462&h=540&demo=1', w: 462, h: 540 },
-  { name: 'slot-compact', query: 'layout=slot-compact&w=462&h=256&demo=1', w: 462, h: 256 },
-  { name: 'wide', query: 'layout=wide&w=640&h=200&demo=1', w: 640, h: 200 },
+  {
+    name: 'slot',
+    query: 'layout=slot&w=462&h=540&demo=1',
+    w: 462,
+    h: 540,
+    expectTexts: ['THIS STREAM', 'BEST', 'LAST'],
+    lastRowVisible: true,
+  },
+  {
+    name: 'slot-compact',
+    query: 'layout=slot-compact&w=462&h=256&demo=1',
+    w: 462,
+    h: 256,
+    expectTexts: ['THIS STREAM', 'BEST'],
+    lastRowVisible: false,
+  },
+  {
+    name: 'wide',
+    query: 'layout=wide&w=640&h=200&demo=1',
+    w: 640,
+    h: 200,
+    expectTexts: ['THIS STREAM', 'BEST'],
+    lastRowVisible: false,
+  },
   { name: 'compact', query: 'layout=compact&w=360&h=120&demo=1', w: 360, h: 120 },
   { name: 'minimal', query: 'layout=minimal&w=360&h=56&demo=1', w: 360, h: 56 },
   {
@@ -152,6 +173,18 @@ async function run() {
           }
         }
 
+        const lastRow = document.querySelector('.olt-last-row');
+        let lastRowVisible = false;
+        if (lastRow) {
+          const style = getComputedStyle(lastRow);
+          const rect = lastRow.getBoundingClientRect();
+          lastRowVisible =
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            rect.width > 0 &&
+            rect.height > 0;
+        }
+
         return {
           htmlBg,
           bodyBg,
@@ -160,6 +193,7 @@ async function run() {
           shellOpacity,
           overflows,
           textContent: document.body.textContent ?? '',
+          lastRowVisible,
         };
       });
 
@@ -179,6 +213,18 @@ async function run() {
           metrics.textContent.includes(sc.expectText),
           true,
           `${sc.name}: expected "${sc.expectText}"`,
+        );
+      }
+      if (sc.expectTexts) {
+        for (const text of sc.expectTexts) {
+          assert.equal(metrics.textContent.includes(text), true, `${sc.name}: expected "${text}"`);
+        }
+      }
+      if (sc.lastRowVisible !== undefined) {
+        assert.equal(
+          metrics.lastRowVisible,
+          sc.lastRowVisible,
+          `${sc.name}: last-play row visibility`,
         );
       }
       if (sc.expectDim) {

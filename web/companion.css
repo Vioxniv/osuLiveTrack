@@ -1,0 +1,76 @@
+.olt-companion-page {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--olt-bg-primary);
+  color: var(--olt-text-primary);
+  font-family: var(--olt-font-sans);
+  line-height: 1.45;
+}
+
+.olt-companion {
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 24px));
+  margin: 16px auto;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 12px 14px;
+  background: var(--olt-bg-secondary);
+  border: 1px solid var(--olt-border-subtle);
+  border-radius: var(--olt-radius);
+}
+
+.olt-companion-image {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  border-radius: 16px;
+}
+
+.olt-companion-image[hidden] {
+  display: none;
+}
+
+.olt-companion-copy {
+  min-width: 0;
+}
+
+.olt-companion-ruleset {
+  margin: 0 0 4px;
+  color: var(--olt-text-secondary);
+  font-family: var(--olt-font-mono);
+  font-size: 12px;
+}
+
+.olt-companion-accuracy {
+  margin: 0;
+  font-family: var(--olt-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.olt-companion-accuracy[hidden],
+.olt-companion-focus[hidden] {
+  display: none;
+}
+
+.olt-companion-focus {
+  margin: 2px 0 0;
+  color: var(--olt-accent);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.olt-companion-sentence {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.olt-companion-note {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  color: var(--olt-text-muted);
+  font-size: 12px;
+}

@@ -1,7 +1,7 @@
 const ALL_PANELS = [
   { id: 'now-playing', label: 'Now Playing' },
   { id: 'live', label: 'Live / What-If PP' },
-  { id: 'session', label: 'Session & Last Play' },
+  { id: 'session', label: 'This stream' },
   { id: 'recent-best', label: 'Recent Best' },
   { id: 'rank-graph', label: 'Rank Bar Graph' },
 ];
@@ -56,6 +56,8 @@ const els = {
   btnCopy: document.getElementById('btn-copy-url'),
   btnCopyNoHandcam: document.getElementById('btn-copy-no-handcam'),
   btnCopyHandcam: document.getElementById('btn-copy-handcam'),
+  breakdownLink: document.getElementById('breakdown-link'),
+  companionLink: document.getElementById('companion-link'),
   btnRefresh: document.getElementById('btn-refresh'),
   btnReset: document.getElementById('btn-reset-session'),
 };
@@ -359,6 +361,12 @@ els.btnReset.addEventListener('click', async () => {
   await apiPost('/api/session/reset');
   els.saveStatus.textContent = 'Session reset.';
 });
+
+if (els.breakdownLink && els.companionLink) {
+  const origin = window.location.origin;
+  els.breakdownLink.href = `${origin}/breakdown.html`;
+  els.companionLink.href = `${origin}/companion.html`;
+}
 
 loadInitialData();
 watchActiveMode();

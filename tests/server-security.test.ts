@@ -393,3 +393,521 @@ describe('HTTP Server & Security Hardening', () => {
     }
   });
 });
+
+function writeHistory(
+  filePath: string,
+  profiles: Record<string, { plays: unknown[]; lastSentence: string | null }>,
+): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, `${JSON.stringify({ version: 1, profiles }, null, 2)}\n`);
+}
+
+function playRow(input: {
+  title: string;
+  difficulty: string;
+  grade: string;
+  accuracy: number;
+  mods: string[];
+  passed: boolean;
+  playedAt: string;
+}): Record<string, unknown> {
+  return {
+    scoreId: input.title,
+    beatmapId: 1,
+    title: input.title,
+    difficulty: input.difficulty,
+    difficultyRating: 4,
+    approachRate: 9,
+    aimDifficulty: null,
+    speedDifficulty: null,
+    grade: input.grade,
+    passed: input.passed,
+    accuracy: input.accuracy,
+    pp: null,
+    mods: input.mods,
+    combo: 100,
+    hits: null,
+    playedAt: input.playedAt,
+  };
+}
+
+async function startCoachServer(options: {
+  dir: string;
+  secret?: string;
+  userId?: number | null;
+  mode?: 'live' | 'demo';
+  apiStatus?: 'ok' | 'unconfigured' | 'error' | 'demo';
+  webDir?: string;
+}): Promise<{
+  server: Awaited<ReturnType<typeof startHttpServer>>;
+  stateStore: StateStore;
+  historyStore: HistoryStore;
+  dataDir: string;
+}> {
+  const dataDir = path.join(options.dir, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(options.dir, 'config.json'),
+    JSON.stringify({
+      osu: { username: 'TestUser', mode: 'osu', clientId: '100' },
+      server: { host: '127.0.0.1', port: 0, pollIntervalSeconds: 60 },
+    }),
+  );
+  const configStore = new ConfigStore({
+    rootDir: options.dir,
+    env: options.secret ? { OSU_CLIENT_SECRET: options.secret } : {},
+  });
+  const historyStore = new HistoryStore({ filePath: path.join(dataDir, 'history.json') });
+  const stateStore = new StateStore(configStore.getDisplayConfig(), 'osu');
+  const current = stateStore.getState();
+  stateStore.patchState({
+    mode: options.mode ?? 'live',
+    profile: { ...current.profile, userId: options.userId === undefined ? 42 : options.userId },
+    connection: {
+      ...current.connection,
+      apiStatus: options.apiStatus ?? 'ok',
+    },
+  });
+  const server = await startHttpServer({
+    configStore,
+    historyStore,
+    stateStore,
+    webDir: options.webDir,
+  });
+  return { server, stateStore, historyStore, dataDir };
+}
+
+function writeWeight(dataDir: string): void {
+  const models = path.join(dataDir, 'models');
+  fs.mkdirSync(models, { recursive: true });
+  fs.writeFileSync(path.join(models, 'coach.gguf'), 'placeholder');
+}
+
+describe('Coach pages and skin route', () => {
+  it('returns active-mode plays newest first without secrets or selectors', async () => {
+    const dir = makeTempDir();
+    const secret = 'coach_secret_never_expose_999';
+    const historyPath = path.join(dir, 'data', 'history.json');
+    writeHistory(historyPath, {
+      '42:osu': {
+        lastSentence: 'Practice speed on Saved Map.',
+        plays: [
+          playRow({
+            title: 'Older Map',
+            difficulty: 'Normal',
+            grade: 'B',
+            accuracy: 91.2,
+            mods: ['HD'],
+            passed: true,
+            playedAt: '2026-12-18T10:00:00.000Z',
+          }),
+          playRow({
+            title: secret,
+            difficulty: 'Hard',
+            grade: 'F',
+            accuracy: 70.5,
+            mods: ['NF'],
+            passed: false,
+            playedAt: '2026-12-18T11:00:00.000Z',
+          }),
+        ],
+      },
+      '42:taiko': {
+        lastSentence: 'Practice aim on Taiko Map.',
+        plays: [
+          playRow({
+            title: 'Taiko Map',
+            difficulty: 'Oni',
+            grade: 'A',
+            accuracy: 96,
+            mods: [],
+            passed: true,
+            playedAt: '2026-12-18T12:00:00.000Z',
+          }),
+        ],
+      },
+    });
+    const { server, stateStore, dataDir } = await startCoachServer({
+      dir,
+      secret,
+      userId: 42,
+    });
+    writeWeight(dataDir);
+
+    try {
+      const res = await rawRequest({
+        port: server.port,
+        path: '/api/coach?mode=taiko&user=1&file=/etc/passwd',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body) as {
+        status: string;
+        ruleset: string;
+        sentence: string;
+        accuracy: number;
+        focus: string;
+        mapTitle: string;
+        plays: Array<{
+          title: string;
+          difficulty: string;
+          grade: string;
+          accuracy: number;
+          mods: string[];
+          passed: boolean;
+        }>;
+      };
+      assert.equal(body.status, 'ready');
+      assert.equal(body.ruleset, 'osu');
+      assert.equal(body.sentence, 'Practice speed on Saved Map.');
+      assert.equal(body.focus, 'speed');
+      assert.equal(body.mapTitle, 'Saved Map');
+      assert.equal(body.plays.length, 2);
+      assert.equal(body.plays[0]?.difficulty, 'Hard');
+      assert.equal(body.plays[0]?.grade, 'F');
+      assert.equal(body.plays[0]?.accuracy, 70.5);
+      assert.deepEqual(body.plays[0]?.mods, ['NF']);
+      assert.equal(body.plays[0]?.passed, false);
+      assert.equal(body.plays[1]?.title, 'Older Map');
+      assert.equal(body.plays[1]?.passed, true);
+      assert.equal(res.body.includes(secret), false);
+      assert.equal(res.body.includes(server.adminToken), false);
+      assert.equal(res.body.includes('clientSecret'), false);
+      assert.equal(res.body.includes('Bearer '), false);
+      assert.equal(res.body.includes(dir), false);
+
+      const stateRes = await rawRequest({
+        port: server.port,
+        path: '/api/state',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      const state = JSON.parse(stateRes.body) as Record<string, unknown>;
+      assert.equal('lastSentence' in state, false);
+      assert.equal('plays' in state, false);
+      assert.equal('focus' in state, false);
+      assert.equal('mapTitle' in state, false);
+
+      stateStore.switchGameMode('taiko', 'manual');
+      const taiko = await rawRequest({
+        port: server.port,
+        path: '/api/coach',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      const taikoBody = JSON.parse(taiko.body) as {
+        ruleset: string;
+        plays: Array<{ title: string }>;
+      };
+      assert.equal(taikoBody.ruleset, 'taiko');
+      assert.equal(taikoBody.plays.length, 1);
+      assert.equal(taikoBody.plays[0]?.title, 'Taiko Map');
+
+      const badHost = await rawRequest({
+        port: server.port,
+        path: '/api/coach',
+        headers: { Host: `attacker.example:${server.port}` },
+      });
+      assert.equal(badHost.status, 403);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('chooses demo, no-credentials, no-model, and no-plays in that order', async () => {
+    const dir = makeTempDir();
+    const { server, stateStore, dataDir } = await startCoachServer({ dir });
+    try {
+      const noSecret = await rawRequest({
+        port: server.port,
+        path: '/api/coach',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(JSON.parse(noSecret.body).status, 'no-credentials');
+
+      const demoDir = makeTempDir();
+      const demo = await startCoachServer({
+        dir: demoDir,
+        mode: 'demo',
+        apiStatus: 'demo',
+      });
+      try {
+        const historyPath = path.join(demo.dataDir, 'history.json');
+        const before = fs.existsSync(historyPath) ? fs.readFileSync(historyPath) : null;
+        const demoRes = await rawRequest({
+          port: demo.server.port,
+          path: '/api/coach',
+          headers: { Host: `127.0.0.1:${demo.server.port}` },
+        });
+        const demoBody = JSON.parse(demoRes.body) as {
+          status: string;
+          sentence: string;
+          plays: unknown[];
+        };
+        assert.equal(demoBody.status, 'demo');
+        assert.equal(
+          demoBody.sentence,
+          'Demo mode shows a sample next step and does not write plays.',
+        );
+        assert.equal(demoBody.plays.length, 0);
+        const after = fs.existsSync(historyPath) ? fs.readFileSync(historyPath) : null;
+        assert.deepEqual(after, before);
+      } finally {
+        await demo.server.close();
+      }
+
+      const secretDir = makeTempDir();
+      const secretServer = await startCoachServer({
+        dir: secretDir,
+        secret: 'configured_secret_abc',
+        userId: 42,
+      });
+      try {
+        const noModel = await rawRequest({
+          port: secretServer.server.port,
+          path: '/api/coach',
+          headers: { Host: `127.0.0.1:${secretServer.server.port}` },
+        });
+        assert.equal(JSON.parse(noModel.body).status, 'no-model');
+
+        writeWeight(secretServer.dataDir);
+        const noPlays = await rawRequest({
+          port: secretServer.server.port,
+          path: '/api/coach',
+          headers: { Host: `127.0.0.1:${secretServer.server.port}` },
+        });
+        assert.equal(JSON.parse(noPlays.body).status, 'no-plays');
+      } finally {
+        await secretServer.server.close();
+      }
+
+      stateStore.setScreenState('PLAYING', true);
+      assert.equal(dataDir.endsWith('data'), true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('returns waiting while a map is playing and keeps the stored sentence', async () => {
+    const dir = makeTempDir();
+    writeHistory(path.join(dir, 'data', 'history.json'), {
+      '42:osu': {
+        lastSentence: 'Practice reading on Held Map.',
+        plays: [
+          playRow({
+            title: 'Held Map',
+            difficulty: 'Insane',
+            grade: 'S',
+            accuracy: 98.1,
+            mods: [],
+            passed: true,
+            playedAt: '2026-12-18T13:00:00.000Z',
+          }),
+        ],
+      },
+    });
+    const { server, stateStore, dataDir } = await startCoachServer({
+      dir,
+      secret: 'waiting_secret_123',
+      userId: 42,
+    });
+    writeWeight(dataDir);
+    try {
+      stateStore.setScreenState('PLAYING', true);
+      const res = await rawRequest({
+        port: server.port,
+        path: '/api/coach',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      const body = JSON.parse(res.body) as {
+        status: string;
+        sentence: string;
+        accuracy: number;
+      };
+      assert.equal(body.status, 'waiting');
+      assert.equal(body.sentence, 'Practice reading on Held Map.');
+      assert.equal(body.accuracy, 98.1);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('serves breakdown and companion documents without the admin token', async () => {
+    const dir = makeTempDir();
+    const { server } = await startCoachServer({ dir, secret: 'doc_secret_123' });
+    try {
+      const breakdown = await rawRequest({
+        port: server.port,
+        path: '/breakdown.html',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(breakdown.status, 200);
+      assert.equal(breakdown.body.includes('olt-admin-token'), false);
+      assert.equal(breakdown.body.includes(server.adminToken), false);
+
+      const companion = await rawRequest({
+        port: server.port,
+        path: '/companion.html',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(companion.status, 200);
+      assert.equal(companion.body.includes('olt-admin-token'), false);
+      assert.equal(companion.body.includes('Exclusive fullscreen covers this window.'), true);
+      assert.equal(companion.body.includes('/skins/companion.svg'), true);
+
+      const dash = await rawRequest({
+        port: server.port,
+        path: '/',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(dash.body.includes('/breakdown.html'), true);
+      assert.equal(dash.body.includes('/companion.html'), true);
+      assert.equal(dash.body.includes('.gguf'), false);
+
+      for (const route of [
+        '/overlay/tracker',
+        '/overlay/full',
+        '/overlay/rank-graph',
+        '/overlay/now-playing',
+        '/overlay/session',
+      ]) {
+        const overlay = await rawRequest({
+          port: server.port,
+          path: route,
+          headers: { Host: `127.0.0.1:${server.port}` },
+        });
+        assert.equal(overlay.status, 200);
+        assert.equal(overlay.body.includes('companion.js'), false);
+        assert.equal(overlay.body.includes('Exclusive fullscreen covers this window.'), false);
+      }
+
+      const companionJs = await rawRequest({
+        port: server.port,
+        path: '/companion.js',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(companionJs.body.includes('2000'), true);
+      assert.equal(companionJs.body.includes('/api/coach'), true);
+      assert.equal(companionJs.body.includes('Waiting for the next result.'), true);
+      assert.equal(
+        companionJs.body.includes('Add an osu! client secret on this machine to store plays.'),
+        true,
+      );
+      assert.equal(
+        companionJs.body.includes('Add a model file on this machine to get a next step.'),
+        true,
+      );
+      assert.equal(companionJs.body.includes('No stored plays for this ruleset yet.'), true);
+      assert.equal(
+        companionJs.body.includes('Demo mode shows a sample next step and does not write plays.'),
+        true,
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('serves only companion.svg with sandbox headers and rejects other skin paths', async () => {
+    const dir = makeTempDir();
+    const { server, dataDir } = await startCoachServer({ dir, secret: 'skin_secret_123' });
+    const skins = path.join(dataDir, 'skins');
+    fs.mkdirSync(skins, { recursive: true });
+    fs.writeFileSync(
+      path.join(skins, 'companion.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" id="olt-user-skin"></svg>',
+    );
+
+    try {
+      const skin = await rawRequest({
+        port: server.port,
+        path: '/skins/companion.svg?file=/etc/passwd',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(skin.status, 200);
+      assert.equal(String(skin.headers['content-type']).startsWith('image/svg+xml'), true);
+      assert.equal(skin.headers['x-content-type-options'], 'nosniff');
+      const csp = String(skin.headers['content-security-policy'] ?? '');
+      assert.equal(csp.includes('sandbox'), true);
+      assert.equal(csp.includes('allow-scripts'), false);
+      assert.equal(csp.includes('allow-same-origin'), false);
+      assert.equal(skin.body.includes('olt-user-skin'), true);
+      assert.equal(skin.body.includes(dir), false);
+
+      const other = await rawRequest({
+        port: server.port,
+        path: '/skins/other.svg',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(other.status, 404);
+      assert.equal(other.body.includes(dir), false);
+      assert.equal(other.body.includes('/Users/'), false);
+
+      const escaped = await rawRequest({
+        port: server.port,
+        path: '/skins/../history.json',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(escaped.status, 404);
+      assert.equal(escaped.body.includes(dir), false);
+      assert.equal(escaped.body.includes('history.json'), false);
+
+      fs.rmSync(path.join(skins, 'companion.svg'));
+      const missing = await rawRequest({
+        port: server.port,
+        path: '/skins/companion.svg',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(missing.status, 200);
+      assert.equal(missing.body.includes('olt-companion-art'), true);
+      assert.equal(String(missing.headers['content-security-policy']).includes('sandbox'), true);
+
+      const companion = await rawRequest({
+        port: server.port,
+        path: '/companion.html',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(companion.status, 200);
+      assert.equal(companion.body.includes('Waiting for the next result.'), true);
+
+      const outside = path.join(dir, 'outside.svg');
+      fs.writeFileSync(outside, '<svg xmlns="http://www.w3.org/2000/svg" id="outside-skin"></svg>');
+      fs.symlinkSync(outside, path.join(skins, 'companion.svg'));
+      const linked = await rawRequest({
+        port: server.port,
+        path: '/skins/companion.svg',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(linked.body.includes('outside-skin'), false);
+      assert.equal(linked.body.includes('olt-companion-art'), true);
+      assert.equal(linked.body.includes(dir), false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('redacts a skin read failure and omits the filesystem path', async () => {
+    const dir = makeTempDir();
+    const { server, dataDir } = await startCoachServer({ dir, secret: 'fail_secret_123' });
+    const skin = path.join(dataDir, 'skins', 'companion.svg');
+    fs.mkdirSync(path.dirname(skin), { recursive: true });
+    fs.writeFileSync(skin, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    fs.chmodSync(skin, 0o000);
+    try {
+      const res = await rawRequest({
+        port: server.port,
+        path: '/skins/companion.svg',
+        headers: { Host: `127.0.0.1:${server.port}` },
+      });
+      assert.equal(res.status, 500);
+      assert.equal(res.body.includes(dir), false);
+      assert.equal(res.body.includes(skin), false);
+      assert.equal(res.body.includes('/var/'), false);
+      assert.equal(res.body.includes('[LOCAL_PATH]'), true);
+    } finally {
+      try {
+        fs.chmodSync(skin, 0o644);
+      } catch {
+        // Ignore cleanup permission reset
+      }
+      await server.close();
+    }
+  });
+});

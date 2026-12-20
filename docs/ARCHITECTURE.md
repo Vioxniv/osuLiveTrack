@@ -2,7 +2,7 @@
 
 ![osuLiveTrack System Architecture (SVG Diagram)](assets/architecture.svg)
 
-This document describes the implemented architecture of **osuLiveTrack** (`schemaVersion: 2`): provider contracts, CLI/setup/doctor entrypoints, loopback server security, osu!lazer log signatures, osu! API v2 etiquette, `what-if` PP calculation, optional `TosuProvider` support, and rank/session persistence.
+This document describes the implemented architecture of **osuLiveTrack** (`schemaVersion: 2`): provider contracts, CLI/setup/doctor entrypoints, loopback server security, osu!lazer log signatures, osu! API v2 etiquette, `what-if` PP calculation, optional `TosuProvider` support, rank/session persistence, and the local player coach.
 
 ---
 
@@ -57,3 +57,15 @@ Because macOS System Integrity Protection (SIP) and Hardened Runtime block user-
 3. Rejects foreign HTTP(S) `Origin` headers (`403`) and never emits `Access-Control-Allow-Origin: *`.
 4. Requires per-run `X-OLT-Admin-Token` (injected into `/` HTML meta tag) + `Content-Type: application/json` (`415`) on all `POST` endpoints.
 5. Never writes `clientSecret` to `config.json` and never includes `clientSecret` or bearer tokens in HTTP responses, SSE frames, `doctor` output, startup banners, or `connection.lastError`.
+
+---
+
+## 4. Local Player Coach
+
+The breakdown and the companion are local pages for the player. The dashboard links to them. Coach data is served from `GET /api/coach`, separate from the overlay `state` event, which stays free of coach fields. Viewers keep the existing stream overlay.
+
+The player copies a Q4 GGUF of about 0.5 to 0.6 GB (Qwen 3.5 0.8B class) into `data/models/`. The app does not download the model. An optional SVG at `data/skins/companion.svg` reskins the companion. A missing SVG uses the built-in image, then plain text if that image fails.
+
+With no credentials, no stored plays, or no model file, the tracker still runs. The companion shows a fixed empty state for that case: `no-credentials`, `no-plays`, or `no-model`. A missing client secret is `no-credentials` even when the model file and the play list are also absent.
+
+The companion is a normal local window. Exclusive fullscreen covers it. There is no hosted account.

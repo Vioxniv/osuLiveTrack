@@ -1,0 +1,93 @@
+.olt-breakdown {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--olt-bg-primary);
+  color: var(--olt-text-primary);
+  font-family: var(--olt-font-sans);
+  line-height: 1.45;
+}
+
+.olt-breakdown-main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 28px 20px 40px;
+}
+
+.olt-breakdown-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.olt-breakdown-title {
+  margin: 0;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+
+.olt-breakdown-ruleset {
+  margin: 0;
+  color: var(--olt-text-secondary);
+  font-family: var(--olt-font-mono);
+  font-size: 13px;
+}
+
+.olt-breakdown-sentence {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  background: var(--olt-bg-secondary);
+  border: 1px solid var(--olt-border-subtle);
+  border-radius: var(--olt-radius);
+  color: var(--olt-text-primary);
+}
+
+.olt-breakdown-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.olt-breakdown-row {
+  padding: 14px 16px;
+  background: var(--olt-bg-secondary);
+  border: 1px solid var(--olt-border-subtle);
+  border-radius: var(--olt-radius);
+}
+
+.olt-breakdown-map {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.olt-breakdown-diff {
+  margin: 2px 0 10px;
+  color: var(--olt-text-secondary);
+  font-size: 13px;
+}
+
+.olt-breakdown-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  color: var(--olt-text-secondary);
+  font-size: 13px;
+}
+
+.olt-breakdown-accuracy {
+  font-family: var(--olt-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--olt-text-primary);
+}
+
+.olt-breakdown-result[data-result='pass'] {
+  color: var(--olt-success);
+}
+
+.olt-breakdown-result[data-result='fail'] {
+  color: var(--olt-error);
+}

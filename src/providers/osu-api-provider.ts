@@ -1,7 +1,14 @@
 import { diagnostics, normalizeEndpoint } from '../core/diagnostics.js';
 import type { HistoryStore } from '../core/history-store.js';
 import { decodeHtmlEntities } from '../core/text.js';
-import type { CurrentMapState, GameMode, HitCounts, PlaySummary } from '../core/types.js';
+import {
+  isGameMode,
+  type CurrentMapState,
+  type GameMode,
+  type HitCounts,
+  type PlaySummary,
+  type StoredPlay,
+} from '../core/types.js';
 import { sanitizeError } from '../server/security.js';
 import { rulesetIdToMode } from './ruleset-watcher.js';
 import type { DataProvider, ProviderContext } from './types.js';
@@ -73,6 +80,13 @@ interface RawOsuScore {
   passed: boolean;
   created_at?: string;
   ended_at?: string;
+  /** Present on older score payloads. `demo` is not a stored ruleset. */
+  mode?: string;
+  mode_int?: number;
+  ruleset_id?: number;
+  /** Set when a caller labels the row as sample data. Live scores omit it. */
+  source?: string;
+  beatmap_id?: number;
   statistics?: {
     count_300?: number;
     count_100?: number;
@@ -89,6 +103,8 @@ interface RawOsuScore {
     id: number;
     version: string;
     max_combo?: number;
+    difficulty_rating?: number;
+    ar?: number;
   };
   beatmapset?: {
     title: string;
@@ -175,6 +191,46 @@ function toPlaySummary(score: RawOsuScore): PlaySummary {
   };
 }
 
+function beatmapIdOf(score: RawOsuScore): number | null {
+  const id = score.beatmap?.id ?? score.beatmap_id;
+  return typeof id === 'number' ? id : null;
+}
+
+/** Ruleset written on the score. Falls back to the mode the refresh requested, never the UI mode at completion. */
+function rulesetForScore(score: RawOsuScore, requestedMode: GameMode): GameMode | null {
+  if (score.source === 'demo' || score.mode === 'demo') return null;
+  if (typeof score.ruleset_id === 'number') return rulesetIdToMode(score.ruleset_id);
+  if (typeof score.mode_int === 'number') return rulesetIdToMode(score.mode_int);
+  if (score.mode !== undefined) return isGameMode(score.mode) ? score.mode : null;
+  return requestedMode;
+}
+
+function toStoredPlay(
+  score: RawOsuScore,
+  aimSpeed: { aimDifficulty: number | null; speedDifficulty: number | null },
+): StoredPlay {
+  const summary = toPlaySummary(score);
+  const beatmap = score.beatmap;
+  return {
+    scoreId: String(score.id),
+    beatmapId: beatmapIdOf(score),
+    title: summary.beatmapTitle,
+    difficulty: summary.difficulty,
+    difficultyRating: typeof beatmap?.difficulty_rating === 'number' ? beatmap.difficulty_rating : null,
+    approachRate: typeof beatmap?.ar === 'number' ? beatmap.ar : null,
+    aimDifficulty: aimSpeed.aimDifficulty,
+    speedDifficulty: aimSpeed.speedDifficulty,
+    grade: summary.grade,
+    passed: summary.passed,
+    accuracy: summary.accuracy,
+    pp: summary.pp,
+    mods: summary.mods,
+    combo: typeof score.max_combo === 'number' ? score.max_combo : null,
+    hits: summary.hits,
+    playedAt: summary.playedAt,
+  };
+}
+
 export interface OsuApiProviderOptions {
   historyStore: HistoryStore;
   getClientSecret: () => string | null;
@@ -190,6 +246,8 @@ export interface OsuApiProviderOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Called with the ruleset of a freshly submitted score (looked up via `GET /scores/{id}`). */
   onRulesetDetected?: (mode: GameMode) => void;
+  /** Called for the newest score that appears after this mode's first recent page. */
+  onPostStartScore?: (input: { userId: number; mode: GameMode; scoreId: number }) => void;
 }
 
 export class OsuApiProvider implements DataProvider {
@@ -207,6 +265,11 @@ export class OsuApiProvider implements DataProvider {
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly onRulesetDetected?: (mode: GameMode) => void;
+  private readonly onPostStartScore?: (input: {
+    userId: number;
+    mode: GameMode;
+    scoreId: number;
+  }) => void;
 
   private ctx: ProviderContext | null = null;
   private token: OsuToken | null = null;
@@ -249,6 +312,7 @@ export class OsuApiProvider implements DataProvider {
     this.maxRequestsPerMinute = options.maxRequestsPerMinute ?? 40;
     this.now = options.now ?? (() => Date.now());
     this.onRulesetDetected = options.onRulesetDetected;
+    this.onPostStartScore = options.onPostStartScore;
     this.sleep =
       options.sleep ??
       ((ms, signal) =>
@@ -429,6 +493,35 @@ export class OsuApiProvider implements DataProvider {
   /** True when the active mode moved on while a request for `mode` was in flight. */
   private isStaleMode(ctx: ProviderContext, mode: GameMode): boolean {
     return ctx.getConfig().osu.mode !== mode;
+  }
+
+  /**
+   * Oldest-first so the history cap, which drops the front of the list, keeps the newest rows.
+   * A later sighting of the same score id replaces the row, which is how `pp` is patched.
+   */
+  private persistRecentPlays(userId: number, requestedMode: GameMode, scores: RawOsuScore[]): void {
+    for (const score of [...scores].reverse()) {
+      const filedMode = rulesetForScore(score, requestedMode);
+      if (!filedMode) continue;
+      this.historyStore.appendStoredPlay({
+        userId,
+        mode: filedMode,
+        play: toStoredPlay(score, this.cachedAimSpeed(beatmapIdOf(score), filedMode)),
+      });
+    }
+  }
+
+  /** Aim and speed only when resolveBeatmap already cached attributes for this beatmap and ruleset. */
+  private cachedAimSpeed(
+    beatmapId: number | null,
+    mode: GameMode,
+  ): { aimDifficulty: number | null; speedDifficulty: number | null } {
+    if (beatmapId === null) return { aimDifficulty: null, speedDifficulty: null };
+    const attrs = this.attrCache.get(`${beatmapId}:${mode}:`);
+    return {
+      aimDifficulty: attrs?.aimDifficulty ?? null,
+      speedDifficulty: attrs?.speedDifficulty ?? null,
+    };
   }
 
   private scheduleNextPoll(): void {
@@ -632,7 +725,23 @@ export class OsuApiProvider implements DataProvider {
           `/users/${user.id}/scores/best?mode=${mode}&limit=${cfg.overlay.recentBestCount}`,
         ).catch(() => [] as RawOsuScore[]),
       ]);
-      if (this.stopped || this.ctx !== ctx || this.isStaleMode(ctx, mode)) return;
+      if (this.stopped || this.ctx !== ctx) return;
+      // File the page before the stale-mode return. Session counters stay on recordPlay below.
+      if (recentFetchOk) {
+        const alreadyHydrated = this.hydratedModes.has(mode);
+        const knownIds = new Set(
+          this.historyStore.getStoredPlays(user.id, mode).map((play) => play.scoreId),
+        );
+        this.persistRecentPlays(user.id, mode, recentScores);
+        const newest = recentScores[0];
+        if (alreadyHydrated && newest) {
+          const filedMode = rulesetForScore(newest, mode);
+          if (filedMode && !knownIds.has(String(newest.id))) {
+            this.onPostStartScore?.({ userId: user.id, mode: filedMode, scoreId: newest.id });
+          }
+        }
+      }
+      if (this.isStaleMode(ctx, mode)) return;
 
       const prevState = ctx.stateStore.getState();
       let updatedSession = historyResult.session;

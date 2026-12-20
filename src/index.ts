@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigStore } from './core/config-store.js';
 import { diagnostics } from './core/diagnostics.js';
+import { CoachRunner } from './core/coach-runner.js';
 import { HistoryStore } from './core/history-store.js';
 import { buildCapabilitiesMatrix, StateStore } from './core/state-store.js';
 import type { GameMode, GameModeSource, PublicConfig } from './core/types.js';
@@ -62,6 +63,13 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
   };
 
   const stateStore = new StateStore(initialConfig.overlay, activeMode, activeSource);
+  const coachRunner = new CoachRunner({
+    historyStore,
+    stateStore,
+    hasClientSecret: () => Boolean(configStore.getClientSecret()),
+    modelsDir: path.join(rootDir, 'data', 'models'),
+  });
+  const stopCoach = coachRunner.start();
 
   if (initialConfig.diagnostics.enabled) {
     diagnostics.start({
@@ -156,6 +164,9 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
         userAgent: `osuLiveTrack/${readPackageVersion(rootDir)}`,
         onRulesetDetected: (mode) => {
           switchGameMode(mode, 'score');
+        },
+        onPostStartScore: (input) => {
+          coachRunner.notePostStartScore(input);
         },
       });
       await apiProvider.start(ctx);
@@ -259,12 +270,16 @@ export async function bootstrap(rootDir: string = process.cwd()): Promise<Bootst
     onGameModeChange: (mode) => {
       switchGameMode(mode, 'manual');
     },
+    onCoachPoll: () => {
+      coachRunner.markCoachPoll();
+    },
   });
 
   const shutdown = async () => {
     rulesetWatcher?.stop();
     await server.close();
     await stopProviders();
+    stopCoach();
     unsubscribeEmitCounter();
     diagnostics.stop();
   };

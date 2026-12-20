@@ -488,6 +488,68 @@ describe('HistoryStore', () => {
     assert.equal(saved.profiles['1001:osu']?.session.playCount, 0);
   });
 
+  it('setLastSentence persists the sentence and idle reset leaves it in place', () => {
+    const filePath = makeHistoryPath();
+    const store = new HistoryStore({ filePath });
+    const start = new Date(2026, 10, 28, 12, 0, 0);
+    store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [43000],
+      currentRank: 42300,
+      currentCountryRank: 6500,
+      currentPp: 4800,
+      days: 7,
+      now: start,
+      autoResetAfterIdleMinutes: 240,
+    });
+    store.appendStoredPlay({
+      userId: 1001,
+      mode: 'osu',
+      play: {
+        scoreId: '77',
+        beatmapId: 77,
+        title: 'Keep Sentence',
+        difficulty: 'Extra',
+        difficultyRating: null,
+        approachRate: null,
+        aimDifficulty: null,
+        speedDifficulty: null,
+        grade: 'S',
+        passed: true,
+        accuracy: 99,
+        pp: 10,
+        mods: [],
+        combo: 100,
+        hits: null,
+        playedAt: start.toISOString(),
+      },
+    });
+    store.setLastSentence(1001, 'osu', 'Practice speed on Keep Sentence.');
+    const plays = store.getStoredPlays(1001, 'osu');
+    assert.equal(plays[0]?.title, 'Keep Sentence');
+    if (plays[0]) plays[0].title = 'mutated';
+    assert.equal(store.getStoredPlays(1001, 'osu')[0]?.title, 'Keep Sentence');
+
+    const reset = store.syncRankHistory({
+      userId: 1001,
+      mode: 'osu',
+      apiRankHistory: [43000, 42050],
+      currentRank: 42050,
+      currentCountryRank: 6390,
+      currentPp: 4820,
+      days: 7,
+      now: new Date(start.getTime() + 240 * 60_000),
+      autoResetAfterIdleMinutes: 240,
+    });
+    assert.equal(reset.session.playCount, 0);
+    assert.equal(store.getLastSentence(1001, 'osu'), 'Practice speed on Keep Sentence.');
+    assert.equal(store.getStoredPlays(1001, 'osu')[0]?.title, 'Keep Sentence');
+
+    const reloaded = new HistoryStore({ filePath });
+    assert.equal(reloaded.getLastSentence(1001, 'osu'), 'Practice speed on Keep Sentence.');
+  });
+
   it('bootstrap(rootDir) writes HistoryStore under rootDir/data/history.json rather than cwd', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olt-boot-'));
     tempDirs.push(dir);

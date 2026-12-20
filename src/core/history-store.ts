@@ -317,6 +317,25 @@ export class HistoryStore {
     this.save();
   }
 
+  getStoredPlays(userId: number | string, mode: GameMode): StoredPlay[] {
+    const entry = this.data.profiles[this.getKey(userId, mode)];
+    if (!entry) return [];
+    return structuredClone(entry.plays);
+  }
+
+  getLastSentence(userId: number | string, mode: GameMode): string | null {
+    const entry = this.data.profiles[this.getKey(userId, mode)];
+    if (!entry || typeof entry.lastSentence !== 'string') return null;
+    return entry.lastSentence;
+  }
+
+  setLastSentence(userId: number | string, mode: GameMode, sentence: string): void {
+    if (sentence.trim() === '') return;
+    const entry = this.ensureEntry(this.getKey(userId, mode), new Date(), null, null, null);
+    entry.lastSentence = sentence;
+    this.save();
+  }
+
   hydrateSeenScore(userId: number | string, mode: GameMode, scoreId: number | string): void {
     const key = this.getKey(userId, mode);
     const entry = this.data.profiles[key];

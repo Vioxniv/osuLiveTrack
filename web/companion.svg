@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="olt-companion-art" viewBox="0 0 64 64" role="img" aria-label="Companion">
+  <rect width="64" height="64" rx="16" fill="#17182b"/>
+  <circle cx="32" cy="26" r="13" fill="#8b5cf6"/>
+  <circle cx="27" cy="24" r="1.8" fill="#ffffff"/>
+  <circle cx="37" cy="24" r="1.8" fill="#ffffff"/>
+  <path d="M26.5 29.5c1.8 2.4 9.2 2.4 11 0" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M20 56c1.6-12 6.4-18 12-18s10.4 6 12 18" fill="#06b6d4"/>
+</svg>

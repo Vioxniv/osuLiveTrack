@@ -380,7 +380,57 @@ body {
   color: var(--olt-text-secondary);
 }
 
-/* Session & Last Play Panel */
+/* This stream panel */
+.olt-session-head {
+  margin-bottom: 4px;
+}
+
+.olt-race-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.olt-race-num {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.olt-race-from {
+  margin-top: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--olt-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.olt-play-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.olt-play-row .olt-kicker,
+.olt-last-row .olt-kicker {
+  flex-shrink: 0;
+}
+
+.olt-play-meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .olt-session-row {
   display: flex;
   align-items: center;
@@ -404,7 +454,12 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   font-size: 11.5px;
+}
+
+#olt-root[data-session-detail='compact'] .olt-last-row {
+  display: none;
 }
 
 .olt-last-main {
@@ -535,6 +590,27 @@ body {
   padding: 9px 11px;
 }
 
+#olt-root[data-layout='slot-compact'] .olt-race-num,
+#olt-root[data-layout='wide'] .olt-race-num {
+  font-size: 16px;
+}
+
+#olt-root[data-layout='slot-compact'] .olt-session-head,
+#olt-root[data-layout='wide'] .olt-session-head {
+  margin-bottom: 2px;
+}
+
+#olt-root[data-layout='slot-compact'] .olt-race-from,
+#olt-root[data-layout='wide'] .olt-race-from {
+  margin-top: 2px;
+  font-size: 10.5px;
+}
+
+#olt-root[data-layout='slot-compact'] .olt-play-row,
+#olt-root[data-layout='wide'] .olt-play-row {
+  margin-top: 4px;
+}
+
 #olt-root[data-layout='slot-compact'] .olt-rank-main {
   flex-shrink: 0;
   font-size: 20px;
@@ -634,6 +710,16 @@ body {
   }
   .olt-panel-head {
     margin-bottom: 4px;
+  }
+}
+
+@container (max-height: 140px) {
+  .olt-race-num {
+    font-size: 16px;
+  }
+
+  .olt-panel--session {
+    padding: 8px 10px;
   }
 }
 

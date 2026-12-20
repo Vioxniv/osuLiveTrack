@@ -5,7 +5,7 @@ import type { ConfigStore } from '../core/config-store.js';
 import { diagnostics } from '../core/diagnostics.js';
 import type { HistoryStore } from '../core/history-store.js';
 import { buildCapabilitiesMatrix, StateStore } from '../core/state-store.js';
-import { type GameMode, isGameMode, type PublicConfig } from '../core/types.js';
+import { type GameMode, isGameMode, type PublicConfig, type StoredPlay } from '../core/types.js';
 import { DemoProvider } from '../providers/demo-provider.js';
 import {
   generateAdminToken,
@@ -49,6 +49,7 @@ export interface HttpServerOptions {
   onRefresh?: () => Promise<void> | void;
   /** Manual ruleset switch from the dashboard; applied live without restarting providers. */
   onGameModeChange?: (mode: GameMode) => Promise<void> | void;
+  onCoachPoll?: () => void;
 }
 
 export interface OverlayUrls {
@@ -100,6 +101,270 @@ function sendText(res: ServerResponse, status: number, text: string): void {
     'X-Content-Type-Options': 'nosniff',
   });
   res.end(text);
+}
+
+const DEMO_SENTENCE = 'Demo mode shows a sample next step and does not write plays.';
+const coachPollAt = new WeakMap<HistoryStore, number>();
+
+type CoachStatus = 'demo' | 'no-credentials' | 'no-model' | 'no-plays' | 'waiting' | 'ready';
+type SkillFocus = 'aim' | 'speed' | 'accuracy' | 'reading';
+
+interface CoachPlayRow {
+  title: string;
+  difficulty: string;
+  grade: string;
+  accuracy: number;
+  mods: string[];
+  passed: boolean;
+}
+
+interface CoachResponse {
+  status: CoachStatus;
+  ruleset: GameMode;
+  sentence: string | null;
+  accuracy: number | null;
+  focus: SkillFocus | null;
+  mapTitle: string | null;
+  plays: CoachPlayRow[];
+}
+
+export function getCoachPollAt(historyStore: HistoryStore): number {
+  return coachPollAt.get(historyStore) ?? 0;
+}
+
+function stripFilesystemPaths(text: string): string {
+  return text
+    .replace(/[A-Za-z]:\\[^\s"']+/g, '[LOCAL_PATH]')
+    .replace(/(?:\/[^\s"'/]+)+/g, (match) =>
+      match.split('/').length > 2 ? '[LOCAL_PATH]' : match,
+    );
+}
+
+function coachErrorMessage(err: unknown, secrets: Array<string | null | undefined>): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const cleaned = sanitizeError(new Error(stripFilesystemPaths(raw)), secrets);
+  return cleaned.length > 0 ? cleaned : 'Request failed';
+}
+
+function scrubCoachText(value: string, blocked: readonly string[]): string {
+  let next = value;
+  for (const secret of blocked) {
+    if (secret.length >= 4) next = next.split(secret).join('');
+  }
+  return next
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, '')
+    .replace(/(?:\/(?:Users|home|private|var|tmp|etc)\/|[A-Za-z]:\\)[^\n"]*/g, '');
+}
+
+function historyFilePath(store: HistoryStore): string {
+  const view = store as unknown as { filePath?: unknown };
+  if (typeof view.filePath === 'string' && view.filePath.length > 0) return view.filePath;
+  return path.join(process.cwd(), 'data', 'history.json');
+}
+
+function newestFirst(plays: StoredPlay[]): StoredPlay[] {
+  return plays
+    .map((play, index) => ({ play, index }))
+    .sort((a, b) => {
+      const aTime = Date.parse(a.play.playedAt);
+      const bTime = Date.parse(b.play.playedAt);
+      const aOk = Number.isFinite(aTime);
+      const bOk = Number.isFinite(bTime);
+      if (aOk && bOk && aTime !== bTime) return bTime - aTime;
+      if (aOk !== bOk) return aOk ? -1 : 1;
+      return b.index - a.index;
+    })
+    .map((item) => item.play);
+}
+
+function toCoachRow(play: StoredPlay, blocked: readonly string[]): CoachPlayRow | null {
+  if (!play || typeof play.title !== 'string') return null;
+  const mods = Array.isArray(play.mods)
+    ? play.mods
+        .filter((mod): mod is string => typeof mod === 'string')
+        .map((mod) => scrubCoachText(mod, blocked))
+    : [];
+  return {
+    title: scrubCoachText(play.title, blocked),
+    difficulty: typeof play.difficulty === 'string' ? scrubCoachText(play.difficulty, blocked) : '',
+    grade: typeof play.grade === 'string' ? scrubCoachText(play.grade, blocked) : '',
+    accuracy: Number.isFinite(play.accuracy) ? play.accuracy : 0,
+    mods,
+    passed: play.passed === true,
+  };
+}
+
+function mapTitleFromSentence(sentence: string | null): string | null {
+  if (!sentence) return null;
+  const match = sentence.match(/^Practice (?:aim|speed|accuracy|reading) on (.+)\.$/);
+  const title = match?.[1]?.trim();
+  return title ? title : null;
+}
+
+function parseFocus(sentence: string | null): SkillFocus | null {
+  if (!sentence) return null;
+  const match = sentence.toLowerCase().match(/\b(aim|speed|accuracy|reading)\b/);
+  const found = match?.[1];
+  if (found === 'aim' || found === 'speed' || found === 'accuracy' || found === 'reading') {
+    return found;
+  }
+  return null;
+}
+
+function canonicalNamedFile(parentDir: string, folder: string, name: string): string | null {
+  if (path.basename(name) !== name || name.includes('..')) return null;
+  let parentReal: string;
+  try {
+    parentReal = fs.realpathSync(parentDir);
+    if (!fs.statSync(parentReal).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const folderPath = path.join(parentReal, folder);
+  let folderReal: string;
+  try {
+    folderReal = fs.realpathSync(folderPath);
+    if (!fs.statSync(folderReal).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  if (path.relative(parentReal, folderReal) !== folder) return null;
+  const filePath = path.join(folderReal, name);
+  let fileReal: string;
+  try {
+    fileReal = fs.realpathSync(filePath);
+    if (!fs.statSync(fileReal).isFile()) return null;
+  } catch {
+    return null;
+  }
+  if (path.relative(folderReal, fileReal) !== name) return null;
+  return fileReal;
+}
+
+function hasModelFile(dataDir: string): boolean {
+  let dataReal: string;
+  try {
+    dataReal = fs.realpathSync(dataDir);
+    if (!fs.statSync(dataReal).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  const folderPath = path.join(dataReal, 'models');
+  let folderReal: string;
+  try {
+    folderReal = fs.realpathSync(folderPath);
+    if (!fs.statSync(folderReal).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  if (path.relative(dataReal, folderReal) !== 'models') return false;
+  let names: string[];
+  try {
+    names = fs.readdirSync(folderReal);
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    if (!name.toLowerCase().endsWith('.gguf')) continue;
+    if (canonicalNamedFile(dataReal, 'models', name) !== null) return true;
+  }
+  return false;
+}
+
+function isRunningDemo(mode: string, apiStatus: string): boolean {
+  // The store starts with mode "demo" before providers run. Demo status is the live demo provider.
+  return mode === 'demo' && apiStatus === 'demo';
+}
+
+function buildCoachResponse(options: {
+  historyStore: HistoryStore;
+  secret: string | null;
+  adminToken: string;
+  state: {
+    mode: string;
+    gameMode: GameMode;
+    screenState: string;
+    profile: { userId: number | null };
+    connection: { apiStatus: string };
+  };
+}): CoachResponse {
+  const ruleset = options.state.gameMode;
+  const filePath = historyFilePath(options.historyStore);
+  const dataDir = path.dirname(filePath);
+  const blocked = [options.secret ?? '', options.adminToken, filePath, dataDir].filter(
+    (item) => item.length >= 4,
+  );
+
+  if (isRunningDemo(options.state.mode, options.state.connection.apiStatus)) {
+    return {
+      status: 'demo',
+      ruleset,
+      sentence: DEMO_SENTENCE,
+      accuracy: null,
+      focus: null,
+      mapTitle: null,
+      plays: [],
+    };
+  }
+
+  const userId = options.state.profile.userId;
+  const plays = userId === null ? [] : options.historyStore.getStoredPlays(userId, ruleset);
+  const rows = newestFirst(plays)
+    .map((play) => toCoachRow(play, blocked))
+    .filter((row): row is CoachPlayRow => row !== null);
+  const rawSentence =
+    userId === null ? null : options.historyStore.getLastSentence(userId, ruleset);
+  const storedSentence = rawSentence === null ? null : scrubCoachText(rawSentence, blocked);
+  const newest = rows[0] ?? null;
+  const hasSecret = typeof options.secret === 'string' && options.secret.trim().length > 0;
+
+  let status: CoachStatus;
+  if (!hasSecret) status = 'no-credentials';
+  else if (!hasModelFile(dataDir)) status = 'no-model';
+  else if (rows.length === 0) status = 'no-plays';
+  else if (!storedSentence || options.state.screenState === 'PLAYING') status = 'waiting';
+  else status = 'ready';
+
+  const paired = status === 'ready' || (status === 'waiting' && storedSentence !== null);
+  return {
+    status,
+    ruleset,
+    sentence: paired ? storedSentence : null,
+    accuracy: paired && newest ? newest.accuracy : null,
+    focus: paired ? parseFocus(storedSentence) : null,
+    mapTitle: paired ? mapTitleFromSentence(storedSentence) : null,
+    plays: rows,
+  };
+}
+
+function skinRequestKind(rawUrl: string, pathname: string): 'serve' | 'reject' | 'none' {
+  const rawPath = (rawUrl.split('?')[0] ?? '').split('#')[0] ?? '';
+  let decoded = rawPath;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return 'reject';
+  }
+  const attemptsSkin =
+    pathname === '/skins' ||
+    pathname.startsWith('/skins/') ||
+    rawPath === '/skins' ||
+    rawPath.startsWith('/skins/') ||
+    decoded === '/skins' ||
+    decoded.startsWith('/skins/');
+  if (!attemptsSkin) return 'none';
+  if (rawPath === '/skins/companion.svg' && pathname === '/skins/companion.svg') return 'serve';
+  return 'reject';
+}
+
+function sendSkin(res: ServerResponse, bytes: Buffer): void {
+  res.writeHead(200, {
+    'Content-Type': 'image/svg+xml',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': 'sandbox',
+  });
+  res.end(bytes);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -272,6 +537,29 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     if (method === 'GET' && pathname === '/api/urls') {
       const host = options.configStore.getConfig().server.host;
       sendJson(res, 200, buildOverlayUrls(host, activePort));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/coach') {
+      coachPollAt.set(options.historyStore, Date.now());
+      options.onCoachPoll?.();
+      try {
+        const state = options.stateStore.getState();
+        sendJson(
+          res,
+          200,
+          buildCoachResponse({
+            historyStore: options.historyStore,
+            secret: options.configStore.getClientSecret(),
+            adminToken,
+            state,
+          }),
+        );
+      } catch (err) {
+        sendJson(res, 500, {
+          error: coachErrorMessage(err, [options.configStore.getClientSecret(), adminToken]),
+        });
+      }
       return;
     }
 
@@ -453,6 +741,33 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(html);
+      return;
+    }
+
+    const skinKind = method === 'GET' ? skinRequestKind(req.url ?? '/', pathname) : 'none';
+    if (skinKind === 'reject') {
+      sendJson(res, 404, { error: 'Not Found' });
+      return;
+    }
+    if (skinKind === 'serve') {
+      try {
+        const dataDir = path.dirname(historyFilePath(options.historyStore));
+        const userSkin = canonicalNamedFile(dataDir, 'skins', 'companion.svg');
+        if (userSkin) {
+          sendSkin(res, fs.readFileSync(userSkin));
+          return;
+        }
+        const builtIn = path.join(webDir, 'companion.svg');
+        if (!fs.existsSync(builtIn) || !fs.statSync(builtIn).isFile()) {
+          sendJson(res, 404, { error: 'Not Found' });
+          return;
+        }
+        sendSkin(res, fs.readFileSync(builtIn));
+      } catch (err) {
+        sendJson(res, 500, {
+          error: coachErrorMessage(err, [options.configStore.getClientSecret(), adminToken]),
+        });
+      }
       return;
     }
 

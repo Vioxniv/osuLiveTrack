@@ -97,6 +97,16 @@ Live totals: `GET /api/diagnostics`. Disable with `"diagnostics": { "enabled": f
 3. Enter them in the dashboard the launcher opens (`http://127.0.0.1:3727/`) **or** run `npm run setup` (hidden Client Secret input saved to gitignored `config.local.json` with mode `0600`) **or** set `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` in your environment.
 4. **Never commit `config.json`, `config.local.json`, `.secrets/`, `.env*`, or `data/`.** Secrets never appear in `/api/config`, `/api/state`, `/api/stream`, `npm run doctor`, or logs.
 
+### Local player coach
+
+The breakdown and the companion are local pages on the computer that runs osuLiveTrack. The breakdown lists stored plays for the active mode. The companion shows accuracy and one next step. The dashboard on that computer links to both. There is no hosted account. Public install steps are in [`site/index.html`](site/index.html).
+
+Copy a Q4 GGUF of about 0.5 to 0.6 GB (Qwen 3.5 0.8B class) into `data/models/`. osuLiveTrack does not download the model. An optional SVG at `data/skins/companion.svg` reskins the companion.
+
+With no credentials, no stored plays, or no model file, the tracker still runs and the companion shows a fixed empty state for that case (`no-credentials`, `no-plays`, or `no-model`).
+
+The companion is a normal local window. Exclusive fullscreen covers it.
+
 ---
 
 ## Streamlabs Browser Source URLs
@@ -159,7 +169,8 @@ Query parameters override `config.json` defaults per Browser Source:
 ![Architecture Diagram (SVG Concept Art)](docs/assets/architecture.svg)
 
 - [docs/STREAMLABS_SETUP.md](docs/STREAMLABS_SETUP.md) — **Go live** checklist, Streamlabs/OBS walkthrough, and troubleshooting table.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — `TrackerState` v2 schema, `DataProvider` contracts, loopback security, log signatures, and `what-if` PP math.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — `TrackerState` v2 schema, `DataProvider` contracts, loopback security, log signatures, `what-if` PP math, and the local player coach.
+- [site/index.html](site/index.html) — public install steps for the local coach.
 - [docs/DESIGN.md](docs/DESIGN.md) — `--olt-*` design tokens, self-hosted `Inter` + `JetBrains Mono` typography, and accessibility fallbacks.
 
 ## License
